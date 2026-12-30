@@ -52,27 +52,35 @@ function printElementHtml(el, title = 'Document Print') {
 export default function PrintPreviewModal({
   open,
   onClose,
-  mode, // 'idCard' | 'joiningForm' | 'epfForm' | 'kycDocs'
+  mode, // 'idCard' | 'joiningForm' | 'epfForm' | 'kycDocs' | 'salarySlip' | 'leaveProof'
   employee,
   epfData = null,
-  singleDocKey = null, // optional key when previewing a single KYC doc
+  singleDocKey = null,
+  salaryData = null,
+  leaveData = null,
 }) {
   const printRef = useRef(null);
-  if (!open || !employee) return null;
+  if (!open || (!employee && !leaveData)) return null;
 
-  const empSig = employee.signatures?.employee || employee.employeeSignature || '';
-  const authSig = employee.signatures?.authorized || employee.authorizedSignature || '';
-  const epf = epfData || employee.epfForm11 || {};
+  const emp = employee || {};
+  const empSig = emp.signatures?.employee || emp.employeeSignature || '';
+  const authSig = emp.signatures?.authorized || emp.authorizedSignature || '';
+  const epf = epfData || emp.epfForm11 || {};
 
-  const docEntries = Object.entries(employee.documents || {}).filter(
+  const docEntries = Object.entries(emp.documents || {}).filter(
     ([k, v]) => v?.uploaded && (!singleDocKey || k === singleDocKey)
   );
 
+  const slipMonth = salaryData?.month || 'December 2026';
+  const slipEmpName = (emp.name || salaryData?.employeeName || 'Employee').replace(/\s+/g, '_');
+
   const titles = {
-    idCard: `ID Card Print Preview — ${employee.name}`,
-    joiningForm: `Joining Form Print Preview — ${employee.name}`,
-    epfForm: `EPF Form 11 Print Preview — ${employee.name}`,
-    kycDocs: `KYC Documents Print Preview — ${employee.name}`,
+    idCard: `ID Card Print Preview — ${emp.name}`,
+    joiningForm: `Joining Form Print Preview — ${emp.name}`,
+    epfForm: `EPF Form 11 Print Preview — ${emp.name}`,
+    kycDocs: `KYC Documents Print Preview — ${emp.name}`,
+    salarySlip: `Salary_Slip_${slipEmpName}_${String(slipMonth).replace(/\s+/g, '_')}`,
+    leaveProof: `Leave Application & Proof — ${leaveData?.applicantName || emp.name}`,
   };
 
   return (
@@ -81,8 +89,10 @@ export default function PrintPreviewModal({
         {/* Top Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 shrink-0">
           <div>
-            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">{titles[mode] || 'Print Preview'}</h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Preview before printing • Employee ID: {employee.employeeId || 'N/A'}</p>
+            <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+              {mode === 'salarySlip' ? `Salary Slip PDF — ${emp.name || salaryData?.employeeName || 'Employee'}` : (titles[mode] || 'Print Preview')}
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Preview before printing • Employee ID: {emp.employeeId || salaryData?.empCode || 'N/A'}</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -90,7 +100,7 @@ export default function PrintPreviewModal({
               onClick={() => printElementHtml(printRef.current, titles[mode])}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
             >
-              <Printer className="w-4 h-4" /> Print Now
+              <Printer className="w-4 h-4" /> {mode === 'salarySlip' ? 'Download / Print PDF' : 'Print Now'}
             </button>
             <button
               type="button"
@@ -406,6 +416,151 @@ export default function PrintPreviewModal({
                     })}
                   </div>
                 )}
+              </div>
+            )}
+            {/* MODE 5: SALARY SLIP PDF */}
+            {mode === 'salarySlip' && (() => {
+              const s = salaryData || {};
+              const gross = Number(s.gross || emp.monthlySalary || 0);
+              const da = Number(s.da || 0);
+              const hra = Number(s.hra || 0);
+              const cca = Number(s.cca || 0);
+              const medical = Number(s.medical || 0);
+              const special = Number(s.specialAllowance || 0);
+              const otherAll = Number(s.otherAll || 0);
+              const bonus = Number(s.bonus || 0);
+              const leaveEnc = Number(s.leaveEncash || 0);
+              const arrears = Number(s.arrears || 0);
+              const totalEarn = gross + da + hra + cca + medical + special + otherAll + bonus + leaveEnc + arrears;
+              const pf = Number(s.pf || 0);
+              const esic = Number(s.esic || 0);
+              const pt = Number(s.professionTax || 0);
+              const mlwf = Number(s.mlwf || 0);
+              const adv = Number(s.advance || 0);
+              const it = Number(s.incomeTax || 0);
+              const totalDed = pf + esic + pt + mlwf + adv + it;
+              const net = totalEarn - totalDed;
+              return (
+                <div className="space-y-4 text-xs">
+                  <div className="flex items-center justify-between border-b-2 border-blue-800 pb-3">
+                    <div className="flex items-center gap-3">
+                      <img src="/sk-logo.jpg" alt="SK Logo" className="h-10 object-contain" />
+                      <div>
+                        <h2 className="font-extrabold text-base text-blue-900">S.K. ENTERPRISES — PAYSLIP</h2>
+                        <p className="text-[11px] text-slate-600">Facility Management Services • Month: {s.month || 'December 2026'}</p>
+                      </div>
+                    </div>
+                    <div className="text-right text-[11px]">
+                      <p className="font-bold">EMP ID: {emp.employeeId || s.employeeId || 'N/A'}</p>
+                      <p className="text-slate-500">Site: {emp.siteName || s.siteName}</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
+                    <p><strong>Employee Name:</strong> {emp.name || s.employeeName || '—'}</p>
+                    <p><strong>Employee ID:</strong> {emp.employeeId || s.empCode || '—'}</p>
+                    <p><strong>Site:</strong> {emp.siteName || s.siteName || '—'}</p>
+                    <p><strong>Department:</strong> {emp.department || s.department || '—'}</p>
+                    <p><strong>Designation:</strong> {emp.designation || emp.role || s.role || 'Staff'}</p>
+                    <p><strong>Joining Date:</strong> {emp.joiningDate || s.joiningDate || '—'}</p>
+                    <p><strong>Phone:</strong> {emp.phone || s.phone || '—'}</p>
+                    <p><strong>Bank Name:</strong> {emp.bankName || s.bankName || '—'}</p>
+                    <p><strong>Account No.:</strong> {emp.accountNumber || s.accountNumber || '—'}</p>
+                    <p><strong>IFSC Code:</strong> {emp.ifscCode || s.ifscCode || '—'}</p>
+                    <p><strong>UAN No.:</strong> {emp.uanNumber || s.uanNumber || '—'}</p>
+                    <p><strong>ESIC No.:</strong> {emp.esicNumber || s.esicNumber || '—'}</p>
+                    <p><strong>PAN No.:</strong> {emp.panNumber || s.panNumber || '—'}</p>
+                    <p><strong>Pay Month:</strong> {s.month || 'December 2026'}</p>
+                    <p><strong>Status:</strong> {emp.status || 'Active'}</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <table className="w-full border border-slate-300 border-collapse">
+                      <thead><tr className="bg-emerald-50 text-emerald-900"><th className="p-2 border border-slate-300 text-left">Earnings</th><th className="p-2 border border-slate-300 text-right">Amount (₹)</th></tr></thead>
+                      <tbody>
+                        {[['Basic / Gross', gross], ['DA', da], ['HRA', hra], ['CCA / Conveyance', cca], ['Medical', medical], ['Special Allowance', special], ['Other Allowances', otherAll], ['Bonus / Leave / Arrears', bonus + leaveEnc + arrears]].map(([l, v]) => (
+                          <tr key={l}><td className="p-1.5 border border-slate-200">{l}</td><td className="p-1.5 border border-slate-200 text-right font-semibold">₹{Number(v).toLocaleString('en-IN')}</td></tr>
+                        ))}
+                        <tr className="bg-emerald-50 font-bold"><td className="p-2 border border-slate-300">Total Earnings</td><td className="p-2 border border-slate-300 text-right">₹{totalEarn.toLocaleString('en-IN')}</td></tr>
+                      </tbody>
+                    </table>
+                    <table className="w-full border border-slate-300 border-collapse">
+                      <thead><tr className="bg-rose-50 text-rose-900"><th className="p-2 border border-slate-300 text-left">Deductions</th><th className="p-2 border border-slate-300 text-right">Amount (₹)</th></tr></thead>
+                      <tbody>
+                        {[['Provident Fund (PF)', pf], ['ESIC', esic], ['Profession Tax (PT)', pt], ['MLWF', mlwf], ['Salary Advance', adv], ['Income Tax', it]].map(([l, v]) => (
+                          <tr key={l}><td className="p-1.5 border border-slate-200">{l}</td><td className="p-1.5 border border-slate-200 text-right font-semibold">₹{Number(v).toLocaleString('en-IN')}</td></tr>
+                        ))}
+                        <tr className="bg-rose-50 font-bold"><td className="p-2 border border-slate-300">Total Deductions</td><td className="p-2 border border-slate-300 text-right">₹{totalDed.toLocaleString('en-IN')}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="p-3 rounded-xl bg-blue-900 text-white flex items-center justify-between">
+                    <span className="font-bold text-sm">NET PAYABLE SALARY</span>
+                    <span className="font-extrabold text-lg">₹{net.toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* MODE 6: SK LETTERHEAD LEAVE PROOF PDF */}
+            {mode === 'leaveProof' && leaveData && (
+              <div className="space-y-5 text-xs">
+                <div className="border-b-4 border-blue-800 pb-4 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <img src="/sk-logo.jpg" alt="SK Enterprises" className="h-12 object-contain" />
+                    <div>
+                      <h2 className="font-extrabold text-lg text-blue-900 tracking-wide">S.K. ENTERPRISES</h2>
+                      <p className="text-[11px] font-semibold text-slate-600">Facility Management &amp; Manpower Services • Office No 505, Global Square, Yerwada, Pune</p>
+                    </div>
+                  </div>
+                  <div className="text-right text-[10px] text-slate-500">
+                    <p className="font-bold text-slate-800">REF: SK/LV/{String(leaveData.id || '').slice(-6).toUpperCase()}</p>
+                    <p>Date: {leaveData.appliedDate || new Date().toISOString().split('T')[0]}</p>
+                  </div>
+                </div>
+                <div className="text-center">
+                  <h3 className="inline-block px-4 py-1 rounded-full bg-blue-50 border border-blue-200 font-extrabold text-sm text-blue-900 uppercase">
+                    Official Leave Application &amp; Approval Proof
+                  </h3>
+                </div>
+                <table className="w-full border-collapse border border-slate-300">
+                  <tbody>
+                    {[
+                      ['Applicant Name', leaveData.applicantName],
+                      ['Role / Designation', String(leaveData.applicantRole || 'Staff').toUpperCase()],
+                      ['Assigned Site', leaveData.siteName],
+                      ['Leave Type', leaveData.leaveType],
+                      ['Leave Period', `${leaveData.fromDate} to ${leaveData.toDate} (${leaveData.days} Day(s))`],
+                      ['Contact Number', leaveData.contactNumber || '—'],
+                      ['Reason for Leave', leaveData.reason],
+                      ['Approval Status', leaveData.status],
+                      ['Applied By', leaveData.appliedBy || leaveData.applicantName],
+                    ].map(([k, v]) => (
+                      <tr key={k} className="border-b border-slate-300">
+                        <td className="p-2.5 font-bold bg-slate-50 w-1/3 border-r border-slate-300">{k}</td>
+                        <td className="p-2.5 font-medium">{v || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {leaveData.proofUrl && (
+                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                    <p className="font-bold mb-2">Attached Supporting Proof Document:</p>
+                    {/\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(leaveData.proofUrl) || leaveData.proofUrl.startsWith('data:image') ? (
+                      <img src={leaveData.proofUrl} alt="Leave Proof" className="max-h-64 mx-auto object-contain rounded border" />
+                    ) : (
+                      <a href={leaveData.proofUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline font-semibold">{leaveData.proofName || leaveData.proofUrl}</a>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-8 pt-6 border-t border-slate-200 text-center">
+                  <div>
+                    <div className="h-10 border-b border-slate-400 mb-1" />
+                    <p className="font-bold">Applicant Signature</p>
+                  </div>
+                  <div>
+                    <div className="h-10 border-b border-slate-400 mb-1" />
+                    <p className="font-bold">Authorized Signatory (S.K. Enterprises)</p>
+                  </div>
+                </div>
               </div>
             )}
           </div>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw, Printer, Upload } from 'lucide-react';
 import Layout from '../components/Layout';
+import PrintPreviewModal from '../components/PrintPreviewModal';
 import { KpiCard, StatusBadge, Modal } from '../components/UI';
 import { useApp } from '../context/AppContext';
 
@@ -14,6 +15,7 @@ export default function LeavePage() {
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [applyModal, setApplyModal] = useState(false);
   const [applyFor, setApplyFor] = useState('For Myself');
+  const [proofLeave, setProofLeave] = useState(null);
 
   const [form, setForm] = useState({
     leaveType: 'Annual',
@@ -22,6 +24,8 @@ export default function LeavePage() {
     toDate: new Date().toISOString().split('T')[0],
     reason: '',
     employeeId: '',
+    proofUrl: '',
+    proofName: '',
   });
 
   const siteEmps = data.employees.filter((e) => e.siteName === mySite && e.status === 'Active');
@@ -68,9 +72,11 @@ export default function LeavePage() {
       status: 'Pending',
       appliedBy: user.name,
       appliedDate: new Date().toISOString().split('T')[0],
+      proofUrl: form.proofUrl || '',
+      proofName: form.proofName || '',
     });
     setApplyModal(false);
-    setForm({ ...form, reason: '' });
+    setForm({ ...form, reason: '', proofUrl: '', proofName: '' });
     toast('Leave request submitted!');
   };
 
@@ -120,7 +126,15 @@ export default function LeavePage() {
                 <td className="px-3 py-2.5 font-semibold">{l.days}</td>
                 <td className="px-3 py-2.5">{l.reason}</td>
                 <td className="px-3 py-2.5"><StatusBadge status={l.status} /></td>
-                <td className="px-3 py-2.5 flex gap-1.5">
+                <td className="px-3 py-2.5 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setProofLeave(l)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100"
+                    title="View & Download SK Letterhead Leave Proof PDF"
+                  >
+                    <Printer className="w-3 h-3" /> PDF Proof
+                  </button>
                   {isManager && l.status === 'Pending' && (
                     <>
                       <button onClick={() => apiCall(`/api/leaves/${l.id}`, 'PUT', { status: 'Approved' })} className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold">Approve</button>
@@ -163,12 +177,45 @@ export default function LeavePage() {
             <input required type="date" className={inputCls} value={form.toDate} onChange={(e) => setForm({ ...form, toDate: e.target.value })} />
           </div>
           <textarea required rows={3} placeholder="Reason *" className={inputCls} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Supporting Proof Document (Optional Image/PDF)</label>
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 dark:border-slate-700 text-xs font-semibold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+              <Upload className="w-3.5 h-3.5" /> {form.proofName || 'Upload Proof'}
+              <input
+                type="file"
+                accept="image/*,.pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = async () => {
+                    try {
+                      const up = await apiCall('/api/upload-file', 'POST', { dataUrl: String(reader.result || ''), folder: 'leaves', fileName: file.name });
+                      setForm((prev) => ({ ...prev, proofUrl: up.url, proofName: file.name }));
+                      toast('Proof uploaded!');
+                    } catch {
+                      setForm((prev) => ({ ...prev, proofUrl: String(reader.result || ''), proofName: file.name }));
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
+          </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setApplyModal(false)} className="px-4 py-2 rounded-xl border text-xs font-semibold">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold">Submit Leave Request</button>
           </div>
         </form>
       </Modal>
+
+      <PrintPreviewModal
+        open={Boolean(proofLeave)}
+        onClose={() => setProofLeave(null)}
+        mode="leaveProof"
+        leaveData={proofLeave}
+      />
     </Layout>
   );
 }

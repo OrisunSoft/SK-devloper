@@ -29,6 +29,10 @@ import {
   Contact,
   ArrowLeft,
   CheckCheck,
+  MessageSquare,
+  Trash2,
+  FileCheck2,
+  UserPlus as UserAddedIcon,
 } from 'lucide-react';
 import { useApp, ROLE_LABELS, ROLE_PREFIX } from '../context/AppContext';
 
@@ -41,11 +45,14 @@ export function getNavForRole(role) {
       { label: 'Operations', path: `${prefix}/operations`, icon: Briefcase },
       { label: 'Inventory / ERP', path: `${prefix}/erp`, icon: Cpu },
       { label: 'Billing & Finance', path: `${prefix}/billing`, icon: Receipt },
+      { label: 'Invoice & Settlement', path: `${prefix}/invoice-settlement`, icon: FileCheck2 },
       { label: 'Site Visits', path: `${prefix}/site-visits`, icon: MapPin },
       { label: 'Users & Roles', path: `${prefix}/users`, icon: Users },
       { label: 'CRM', path: `${prefix}/crm`, icon: HeartHandshake },
       { label: 'HRMS', path: `${prefix}/hrms`, icon: FileSpreadsheet },
       { label: 'Employee Directory', path: `${prefix}/directory`, icon: Contact },
+      { label: 'Team Chat', path: `${prefix}/chat`, icon: MessageSquare },
+      { label: 'Recycle Bin', path: `${prefix}/recycle-bin`, icon: Trash2 },
     ];
   }
   if (role === 'admin') {
@@ -55,9 +62,12 @@ export function getNavForRole(role) {
       { label: 'Operations', path: `${prefix}/operations`, icon: Briefcase },
       { label: 'Inventory / ERP', path: `${prefix}/erp`, icon: Cpu },
       { label: 'Billing & Finance', path: `${prefix}/billing`, icon: Receipt },
+      { label: 'Invoice & Settlement', path: `${prefix}/invoice-settlement`, icon: FileCheck2 },
       { label: 'CRM', path: `${prefix}/crm`, icon: HeartHandshake },
       { label: 'HRMS', path: `${prefix}/hrms`, icon: FileSpreadsheet },
       { label: 'Employee Directory', path: `${prefix}/directory`, icon: Contact },
+      { label: 'Team Chat', path: `${prefix}/chat`, icon: MessageSquare },
+      { label: 'Recycle Bin', path: `${prefix}/recycle-bin`, icon: Trash2 },
       { label: 'My Leave', path: `${prefix}/leave`, icon: CalendarOff },
     ];
   }
@@ -69,6 +79,7 @@ export function getNavForRole(role) {
       { label: 'Assigned Sites', path: `${prefix}/sites`, icon: MapPin },
       { label: 'HRMS', path: `${prefix}/hrms`, icon: FileSpreadsheet },
       { label: 'Employee Directory', path: `${prefix}/directory`, icon: Contact },
+      { label: 'Team Chat', path: `${prefix}/chat`, icon: MessageSquare },
       { label: 'Leave', path: `${prefix}/leave`, icon: CalendarOff },
       { label: 'Attendance', path: `${prefix}/attendanceview`, icon: UserCheck },
     ];
@@ -82,6 +93,7 @@ export function getNavForRole(role) {
     { label: 'Machines', path: `${prefix}/machine-status`, icon: Wrench },
     { label: 'My Team', path: `${prefix}/hrms`, icon: Users },
     { label: 'Employee Directory', path: `${prefix}/directory`, icon: Contact },
+    { label: 'Team Chat', path: `${prefix}/chat`, icon: MessageSquare },
     { label: 'Leave', path: `${prefix}/leave`, icon: CalendarOff },
     { label: 'Work Query', path: `${prefix}/query`, icon: HelpCircle },
     { label: 'Roster', path: `${prefix}/supervisorroster`, icon: CalendarDays },
@@ -135,7 +147,10 @@ export default function Layout({ title, subtitle, children, onOpenCreateNew, sho
   const crmAlerts = (user.role === 'superadmin' || user.role === 'admin')
     ? (data.crmLeads || []).filter((l) => l.alertEnabled || l.followUpDate)
     : [];
-  const totalNotifs = pendingLeavesCount + openQueriesCount + lowStockCount + crmAlerts.length;
+  const empAddedAlerts = (data.notifications || []).filter(
+    (n) => (!n.targetRoles || n.targetRoles.includes(user.role)) && !(n.readBy || []).includes(user.id)
+  );
+  const totalNotifs = pendingLeavesCount + openQueriesCount + lowStockCount + crmAlerts.length + empAddedAlerts.length;
 
   const handleLogout = () => {
     logout();
@@ -422,6 +437,29 @@ export default function Layout({ title, subtitle, children, onOpenCreateNew, sho
                       </div>
 
                       <div className="p-3 space-y-2 text-xs max-h-80 overflow-y-auto">
+                        {empAddedAlerts.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 px-1">
+                              New Employee Alerts ({empAddedAlerts.length})
+                            </p>
+                            {empAddedAlerts.slice(0, 5).map((n) => (
+                              <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => { setNotifOpen(false); navigate(`${prefix}/directory`); }}
+                                className="w-full text-left p-2.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/80 dark:bg-emerald-900/20 border border-emerald-200/70 flex items-start gap-2.5 transition-colors"
+                              >
+                                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                                  <UserAddedIcon className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-bold text-slate-900 dark:text-white truncate">{n.title}</p>
+                                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">{n.message}</p>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         {crmAlerts.length > 0 && (
                           <div className="space-y-1.5">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 px-1">

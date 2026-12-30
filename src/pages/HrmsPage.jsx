@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   Plus, Search, Download, Trash2, Edit2, Upload, FileText, UserCheck,
-  UserX, CreditCard, Printer, AlertCircle, CheckCircle2, Camera, ChevronDown, ChevronUp, ArrowLeft, MapPin, RefreshCw,
+  UserX, CreditCard, Printer, AlertCircle, CheckCircle2, Camera, ChevronDown, ChevronUp, ArrowLeft, MapPin, RefreshCw, Send,
 } from 'lucide-react';
 import Layout from '../components/Layout';
 import EmployeeOnboardingWizard from '../components/EmployeeOnboardingWizard';
@@ -25,6 +26,7 @@ export default function HrmsPage() {
   const [joiningFormEmp, setJoiningFormEmp] = useState(null);
   const [kycPreviewState, setKycPreviewState] = useState(null);
   const [epfPreviewEmp, setEpfPreviewEmp] = useState(null);
+  const [salarySlipPreview, setSalarySlipPreview] = useState(null);
   const [payrollPage, setPayrollPage] = useState(1);
   const PAYROLL_PAGE_SIZE = 10;
   const [deleteConfirmEmp, setDeleteConfirmEmp] = useState(null);
@@ -410,6 +412,89 @@ export default function HrmsPage() {
                 <option value="October 2026">October 2026</option>
                 <option value="All Months">All Months</option>
               </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const rows = data.employees
+                    .filter((e) => siteFilter === 'All Sites' || e.siteName === siteFilter)
+                    .map((e) => {
+                      const s = data.salaryStructures.find((st) => st.employeeId === e.id || String(st.employeeId) === String(e.employeeId)) || {};
+                      const gross = Number(s.gross || e.monthlySalary || 0);
+                      const ded = Number(s.pf || 0) + Number(s.esic || 0) + Number(s.professionTax || 0) + Number(s.mlwf || 0) + Number(s.advance || 0) + Number(s.incomeTax || 0);
+                      return {
+                        EmployeeID: e.employeeId,
+                        Name: e.name,
+                        Site: e.siteName,
+                        Department: e.department,
+                        BankName: e.bankName || '',
+                        AccountNumber: e.accountNumber || '',
+                        IFSC: e.ifscCode || '',
+                        Branch: e.branchName || '',
+                        UAN: e.uanNumber || '',
+                        ESIC: e.esicNumber || '',
+                        PAN: e.panNumber || '',
+                        Gross: gross,
+                        DA: Number(s.da || 0),
+                        HRA: Number(s.hra || 0),
+                        PF: Number(s.pf || 0),
+                        ESIC_Ded: Number(s.esic || 0),
+                        PT: Number(s.professionTax || 0),
+                        TotalDeductions: ded,
+                        NetPay: gross - ded,
+                      };
+                    });
+                  const ws = XLSX.utils.json_to_sheet(rows);
+                  const wb = XLSX.utils.book_new();
+                  XLSX.utils.book_append_sheet(wb, ws, 'Payroll');
+                  XLSX.writeFile(wb, `SK_Payroll_${payrollMonth.replace(/\s+/g, '_')}.xlsx`);
+                  toast('Excel payroll sheet exported!');
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"
+              >
+                <Download className="w-3.5 h-3.5" /> Excel (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const slips = data.employees
+                    .filter((e) => siteFilter === 'All Sites' || e.siteName === siteFilter)
+                    .map((e) => {
+                      const s = data.salaryStructures.find((st) => st.employeeId === e.id || String(st.employeeId) === String(e.employeeId)) || {};
+                      const gross = Number(s.gross || e.monthlySalary || 0);
+                      const totalEarn = gross + Number(s.da || 0) + Number(s.hra || e.hra || 0) + Number(s.cca || e.conveyance || 0) + Number(s.medical || 0) + Number(s.specialAllowance || 0) + Number(s.otherAll || 0) + Number(s.bonus || 0) + Number(s.leaveEncash || 0) + Number(s.arrears || 0);
+                      const ded = Number(s.pf || 0) + Number(s.esic || 0) + Number(s.professionTax || 0) + Number(s.mlwf || 0) + Number(s.advance || 0) + Number(s.incomeTax || 0);
+                      return {
+                        ...s,
+                        employeeId: e.id,
+                        empCode: e.employeeId,
+                        employeeName: e.name,
+                        siteName: e.siteName,
+                        department: e.department,
+                        role: e.role,
+                        designation: e.designation || e.role,
+                        phone: e.phone,
+                        email: e.email,
+                        joiningDate: e.joiningDate,
+                        bankName: e.bankName,
+                        accountNumber: e.accountNumber,
+                        ifscCode: e.ifscCode,
+                        uanNumber: e.uanNumber,
+                        esicNumber: e.esicNumber,
+                        panNumber: e.panNumber,
+                        gross,
+                        hra: Number(s.hra ?? e.hra ?? 0),
+                        cca: Number(s.cca ?? e.conveyance ?? 0),
+                        deductions: ded,
+                        netPay: totalEarn - ded,
+                      };
+                    });
+                  await apiCall('/api/payroll/send-slips', 'POST', { month: payrollMonth, slips });
+                  toast(`Sent ${slips.length} salary slips to Employees, Supervisors, Managers & Admins!`);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+              >
+                <Send className="w-3.5 h-3.5" /> Send Salary Slips
+              </button>
               <button onClick={() => exportCSV(`payroll_records_${payrollMonth.replace(/\s+/g, '_')}.csv`, data.salaryStructures)} className="px-3 py-1.5 rounded-lg border text-xs font-semibold">CSV</button>
             </div>
           </div>
@@ -508,40 +593,110 @@ export default function HrmsPage() {
             </div>
           )}
 
-          {payrollSubTab !== 'Salary Structures' && payrollSubTab !== 'Audit Log' && (() => {
-            const salList = data.salaryStructures.filter((s) => siteFilter === 'All Sites' || s.siteName === siteFilter);
-            const totalPages = Math.max(1, Math.ceil(salList.length / PAYROLL_PAGE_SIZE));
+          {payrollSubTab === 'Wage Templates' && (
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold">Live Wage Templates ({(data.wageTemplates || []).length})</h3>
+                <span className="text-xs text-slate-500">Click Apply to pre-fill Salary Structure</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {(data.wageTemplates || []).map((wt) => (
+                  <div key={wt.id} className="p-3.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="font-bold text-sm">{wt.name}</p>
+                        <p className="text-[11px] text-slate-500 capitalize">Level: {wt.level || 'staff'} {wt.siteName ? `• ${wt.siteName}` : ''}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSalForm((prev) => ({
+                            ...prev,
+                            gross: wt.gross || 0,
+                            da: wt.da || 0,
+                            hra: wt.hra || 0,
+                            leaveEncash: wt.leaveEncash || 0,
+                            otherAll: wt.otherAll || 0,
+                          }));
+                          setPayrollSubTab('Salary Structures');
+                          toast(`Applied "${wt.name}" template to Salary Structure form`);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700"
+                      >
+                        Apply Template
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                      <p>Basic: <strong>{formatINR(wt.gross)}</strong></p>
+                      <p>DA: <strong>{formatINR(wt.da)}</strong></p>
+                      <p>HRA: <strong>{formatINR(wt.hra)}</strong></p>
+                      <p>Leave Enc: <strong>{formatINR(wt.leaveEncash)}</strong></p>
+                      <p>Other All: <strong>{formatINR(wt.otherAll)}</strong></p>
+                      <p>Special: <strong>{formatINR(wt.specialAllowance || 0)}</strong></p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {payrollSubTab !== 'Salary Structures' && payrollSubTab !== 'Audit Log' && payrollSubTab !== 'Wage Templates' && (() => {
+            const empList = data.employees.filter((e) => siteFilter === 'All Sites' || e.siteName === siteFilter);
+            const totalPages = Math.max(1, Math.ceil(empList.length / PAYROLL_PAGE_SIZE));
             const safePage = Math.min(payrollPage, totalPages);
-            const pageItems = salList.slice((safePage - 1) * PAYROLL_PAGE_SIZE, safePage * PAYROLL_PAGE_SIZE);
+            const pageItems = empList.slice((safePage - 1) * PAYROLL_PAGE_SIZE, safePage * PAYROLL_PAGE_SIZE);
             return (
               <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 overflow-x-auto">
                 <div className="p-4 border-b border-gray-200 dark:border-slate-800 flex flex-wrap justify-between items-center gap-2">
                   <p className="font-bold text-sm">{payrollSubTab} — {payrollMonth}</p>
-                  <span className="text-xs text-slate-500">{salList.length} configured structures (10 per page)</span>
+                  <span className="text-xs text-slate-500">{empList.length} employees • Bank &amp; Salary Sheet (10 per page)</span>
                 </div>
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 dark:bg-slate-800 uppercase text-slate-500">
                     <tr>
                       <th className="px-3 py-2.5">Employee</th>
                       <th className="px-3 py-2.5">Site</th>
+                      <th className="px-3 py-2.5">Bank Details</th>
+                      <th className="px-3 py-2.5">UAN / ESIC</th>
                       <th className="px-3 py-2.5">Gross</th>
                       <th className="px-3 py-2.5">Deductions</th>
                       <th className="px-3 py-2.5">Net Pay</th>
-                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5">Salary Slip</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200 dark:divide-slate-800">
-                    {pageItems.map((s) => {
-                      const ded = Number(s.pf || 0) + Number(s.esic || 0) + Number(s.professionTax || 0) + Number(s.mlwf || 0);
-                      const net = Number(s.gross || 0) - ded;
+                    {pageItems.map((emp) => {
+                      const s = data.salaryStructures.find((st) => st.employeeId === emp.id || String(st.employeeId) === String(emp.employeeId)) || {};
+                      const gross = Number(s.gross || emp.monthlySalary || 0);
+                      const ded = Number(s.pf || 0) + Number(s.esic || 0) + Number(s.professionTax || 0) + Number(s.mlwf || 0) + Number(s.advance || 0) + Number(s.incomeTax || 0);
+                      const net = gross - ded;
                       return (
-                        <tr key={s.id}>
-                          <td className="px-3 py-2.5 font-bold">{s.employeeName}</td>
-                          <td className="px-3 py-2.5">{s.siteName}</td>
-                          <td className="px-3 py-2.5">{formatINR(s.gross)}</td>
+                        <tr key={emp.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="px-3 py-2.5 font-bold">
+                            {emp.name}
+                            <p className="text-[10px] font-normal text-slate-400">ID: {emp.employeeId} • {emp.role}</p>
+                          </td>
+                          <td className="px-3 py-2.5">{emp.siteName}</td>
+                          <td className="px-3 py-2.5">
+                            <p className="font-semibold">{emp.bankName || '—'}</p>
+                            <p className="text-[10px] text-slate-500">{emp.accountNumber || '—'} {emp.ifscCode ? `• ${emp.ifscCode}` : ''}</p>
+                          </td>
+                          <td className="px-3 py-2.5 text-[11px]">
+                            <p>UAN: {emp.uanNumber || '—'}</p>
+                            <p className="text-slate-400">ESIC: {emp.esicNumber || '—'}</p>
+                          </td>
+                          <td className="px-3 py-2.5 font-semibold">{formatINR(gross)}</td>
                           <td className="px-3 py-2.5 text-red-600">{formatINR(ded)}</td>
                           <td className="px-3 py-2.5 font-bold text-emerald-600">{formatINR(net)}</td>
-                          <td className="px-3 py-2.5"><StatusBadge status="Active" /></td>
+                          <td className="px-3 py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setSalarySlipPreview({ employee: emp, salaryData: { ...s, month: payrollMonth, gross } })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100"
+                            >
+                              <Printer className="w-3 h-3" /> PDF Slip
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
@@ -549,7 +704,7 @@ export default function HrmsPage() {
                 </table>
                 {totalPages > 1 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-gray-100 dark:border-slate-800 text-xs">
-                    <span className="text-slate-500">Showing {(safePage - 1) * PAYROLL_PAGE_SIZE + 1}–{Math.min(safePage * PAYROLL_PAGE_SIZE, salList.length)} of {salList.length}</span>
+                    <span className="text-slate-500">Showing {(safePage - 1) * PAYROLL_PAGE_SIZE + 1}–{Math.min(safePage * PAYROLL_PAGE_SIZE, empList.length)} of {empList.length}</span>
                     <div className="flex items-center gap-1">
                       <button type="button" disabled={safePage <= 1} onClick={() => setPayrollPage((p) => Math.max(1, p - 1))} className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-slate-700 font-semibold disabled:opacity-40">Prev</button>
                       <span className="px-2 font-semibold">Page {safePage} / {totalPages}</span>
@@ -827,6 +982,13 @@ export default function HrmsPage() {
         mode="kycDocs"
         employee={kycPreviewState?.emp}
         singleDocKey={kycPreviewState?.singleDocKey || null}
+      />
+      <PrintPreviewModal
+        open={Boolean(salarySlipPreview)}
+        onClose={() => setSalarySlipPreview(null)}
+        mode="salarySlip"
+        employee={salarySlipPreview?.employee}
+        salaryData={salarySlipPreview?.salaryData}
       />
 
       {/* Live Location Popup Modal */}

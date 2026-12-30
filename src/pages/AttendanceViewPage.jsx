@@ -23,6 +23,38 @@ export default function AttendanceViewPage() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [supMode, setSupMode] = useState(modeParam || 'daily');
   const [faceModalOpen, setFaceModalOpen] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [manualForm, setManualForm] = useState({
+    date: '',
+    siteName: '',
+    employeeId: '',
+    status: 'Present',
+    checkIn: '09:00',
+    checkOut: '18:00',
+    hours: '9.0',
+  });
+
+  const formatTime12h = (t24) => {
+    if (!t24) return '';
+    if (/am|pm/i.test(t24)) return t24;
+    const [hStr, mStr] = String(t24).split(':');
+    const h = Number(hStr);
+    const m = Number(mStr || 0);
+    if (Number.isNaN(h)) return t24;
+    const period = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+  };
+
+  const calcShiftHours = (in24, out24) => {
+    if (!in24 || !out24) return '';
+    const [ih, im] = in24.split(':').map(Number);
+    const [oh, om] = out24.split(':').map(Number);
+    if ([ih, im, oh, om].some(Number.isNaN)) return '';
+    let diffMin = (oh * 60 + om) - (ih * 60 + im);
+    if (diffMin <= 0) diffMin += 24 * 60;
+    return (diffMin / 60).toFixed(1);
+  };
 
   const isSupervisor = user.role === 'supervisor';
   const mySite = user.assignedSites?.[0] || 'PERNE';
@@ -62,6 +94,161 @@ export default function AttendanceViewPage() {
   };
 
   // Supervisor direct attendance table view
+  const openManualModal = (defaultSiteName) => {
+    const targetSite = defaultSiteName || mySite;
+    const firstEmp = data.employees.find(
+      (e) => String(e.siteName || '').toLowerCase() === String(targetSite).toLowerCase() && e.status === 'Active'
+    );
+    setManualForm((prev) => ({
+      ...prev,
+      date,
+      siteName: targetSite,
+      employeeId: firstEmp?.id || '',
+    }));
+    setManualModalOpen(true);
+  };
+
+  const manualSiteOptions = isSupervisor
+    ? (user.assignedSites?.length ? user.assignedSites : [mySite]).map((name) => ({ id: name, name }))
+    : filteredSites;
+
+  const manualModalElement = (
+    <Modal open={manualModalOpen} onClose={() => setManualModalOpen(false)} title={`Manual Attendance — ${manualForm.date || date}`}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!manualForm.employeeId) { toast('Please select an employee', 'error'); return; }
+          await apiCall('/api/attendance/mark', 'POST', {
+            date: manualForm.date || date,
+            employeeId: manualForm.employeeId,
+            status: manualForm.status,
+            checkIn: manualForm.status === 'Present' || manualForm.status === 'Half Day' ? formatTime12h(manualForm.checkIn) : '',
+            checkOut: manualForm.status === 'Present' || manualForm.status === 'Half Day' ? formatTime12h(manualForm.checkOut) : '',
+            hours: manualForm.status === 'Present' ? manualForm.hours : manualForm.status === 'Half Day' ? (manualForm.hours || '4.0') : '0',
+          });
+          toast('Manual attendance saved!');
+          setManualModalOpen(false);
+        }}
+        className="space-y-3 text-xs"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold mb-1">Date</label>
+            <input
+              type="date"
+              value={manualForm.date || date}
+              onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Site</label>
+            <select
+              value={manualForm.siteName}
+              onChange={(e) => {
+                const sName = e.target.value;
+                const firstEmp = data.employees.find(
+                  (emp) => String(emp.siteName || '').toLowerCase() === String(sName).toLowerCase() && emp.status === 'Active'
+                );
+                setManualForm({ ...manualForm, siteName: sName, employeeId: firstEmp?.id || '' });
+              }}
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            >
+              {manualSiteOptions.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label className="block font-semibold mb-1">Employee</label>
+          <select
+            required
+            value={manualForm.employeeId}
+            onChange={(e) => setManualForm({ ...manualForm, employeeId: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+          >
+            <option value="">Select Employee *</option>
+            {data.employees
+              .filter(
+                (emp) =>
+                  String(emp.siteName || '').toLowerCase() === String(manualForm.siteName || mySite).toLowerCase() &&
+                  emp.status === 'Active'
+              )
+              .map((emp) => <option key={emp.id} value={emp.id}>{emp.name} ({emp.employeeId})</option>)}
+          </select>
+        </div>
+        {(manualForm.status === 'Present' || manualForm.status === 'Half Day') && (
+          <div className="space-y-1.5">
+            <label className="block font-semibold text-slate-600 dark:text-slate-300">Quick Shift Time</label>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: 'Morning (8AM–5PM)', inT: '08:00', outT: '17:00', hrs: '9.0', st: 'Present' },
+                { label: 'General (9AM–6PM)', inT: '09:00', outT: '18:00', hrs: '9.0', st: 'Present' },
+                { label: 'Night (10PM–6AM)', inT: '22:00', outT: '06:00', hrs: '8.0', st: 'Present' },
+                { label: 'Half Day (8AM–12PM)', inT: '08:00', outT: '12:00', hrs: '4.0', st: 'Half Day' },
+                { label: 'Check-In Only (Now)', inT: new Date().toTimeString().slice(0, 5), outT: '', hrs: '8.0', st: 'Present' },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => setManualForm({ ...manualForm, checkIn: p.inT, checkOut: p.outT, hours: p.hrs, status: p.st })}
+                  className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block font-semibold mb-1">Status</label>
+            <select
+              value={manualForm.status}
+              onChange={(e) => setManualForm({ ...manualForm, status: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            >
+              <option>Present</option><option>Absent</option><option>Weekly Off</option><option>Half Day</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Hours</label>
+            <input value={manualForm.hours} onChange={(e) => setManualForm({ ...manualForm, hours: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Check-In Time</label>
+            <input
+              type="time"
+              value={manualForm.checkIn}
+              onChange={(e) => {
+                const nextIn = e.target.value;
+                const autoH = calcShiftHours(nextIn, manualForm.checkOut);
+                setManualForm({ ...manualForm, checkIn: nextIn, ...(autoH ? { hours: autoH } : {}) });
+              }}
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Check-Out Time</label>
+            <input
+              type="time"
+              value={manualForm.checkOut}
+              onChange={(e) => {
+                const nextOut = e.target.value;
+                const autoH = calcShiftHours(manualForm.checkIn, nextOut);
+                setManualForm({ ...manualForm, checkOut: nextOut, ...(autoH ? { hours: autoH } : {}) });
+              }}
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            />
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={() => setManualModalOpen(false)} className="px-4 py-2 rounded-xl border font-semibold">Cancel</button>
+          <button type="submit" className="px-4 py-2 rounded-xl bg-blue-600 text-white font-semibold">Mark Attendance</button>
+        </div>
+      </form>
+    </Modal>
+  );
+
   if (isSupervisor) {
     const siteEmps = data.employees.filter((e) => e.siteName === mySite && e.status === 'Active');
     const attRows = siteEmps.map((emp) => {
@@ -107,12 +294,22 @@ export default function AttendanceViewPage() {
                 </button>
               ))}
             </div>
-            <button
-              onClick={() => setFaceModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs"
-            >
-              <ScanFace className="w-4 h-4" /> Face Match Attendance
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openManualModal(mySite)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs"
+              >
+                <CheckCircle2 className="w-4 h-4" /> Manual Attendance
+              </button>
+              <button
+                type="button"
+                onClick={() => setFaceModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs"
+              >
+                <ScanFace className="w-4 h-4" /> Face Match Attendance
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -228,6 +425,7 @@ export default function AttendanceViewPage() {
           siteName={mySite}
           date={date}
         />
+        {manualModalElement}
       </Layout>
     );
   }
@@ -247,6 +445,13 @@ export default function AttendanceViewPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openManualModal(selectedSiteDetail?.name || filteredSites[0]?.name || mySite)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs"
+          >
+            <CheckCircle2 className="w-4 h-4" /> Manual Attendance
+          </button>
           <button
             onClick={() => setFaceModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs"
@@ -502,6 +707,8 @@ export default function AttendanceViewPage() {
         siteName={selectedSiteDetail?.name || filteredSites[0]?.name || mySite}
         date={date}
       />
+
+      {manualModalElement}
     </Layout>
   );
 }

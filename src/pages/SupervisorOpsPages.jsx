@@ -2,12 +2,20 @@ import React, { useState } from 'react';
 import { Plus, Camera, Download, Printer, AlertTriangle, Sparkles, CheckCircle2, Wrench } from 'lucide-react';
 import Layout from '../components/Layout';
 import { KpiCard, StatusBadge, Modal } from '../components/UI';
+import PrintPreviewModal from '../components/PrintPreviewModal';
 import { useApp, formatINR } from '../context/AppContext';
 
 export function MachineStatusPage() {
   const { user, data, apiCall, toast } = useApp();
   const mySite = user.assignedSites?.[0] || 'PERNE';
-  const machines = data.machines.filter((m) => m.siteName === mySite);
+  const machines = (data.machines || []).filter(
+    (m) => String(m.siteName || '').toLowerCase() === String(mySite).toLowerCase()
+  );
+  const [addOpen, setAddOpen] = useState(false);
+  const [form, setForm] = useState({
+    name: '', model: '', manufacturer: '', serialNumber: '', department: 'Housekeeping',
+    assignedTo: user.name || '', status: 'Operational', cost: '', quantity: 1, description: '',
+  });
 
   const toggleStatus = async (m) => {
     const next = m.status === 'Operational' ? 'Maintenance' : 'Operational';
@@ -15,25 +23,85 @@ export function MachineStatusPage() {
     toast(`${m.name} marked ${next}`);
   };
 
+  const handleAddMachine = async (e) => {
+    e.preventDefault();
+    await apiCall('/api/machines', 'POST', {
+      ...form,
+      siteName: mySite,
+      cost: Number(form.cost || 0),
+      quantity: Number(form.quantity || 1),
+      purchaseDate: new Date().toISOString().split('T')[0],
+    });
+    setAddOpen(false);
+    setForm({
+      name: '', model: '', manufacturer: '', serialNumber: '', department: 'Housekeeping',
+      assignedTo: user.name || '', status: 'Operational', cost: '', quantity: 1, description: '',
+    });
+    toast('Machine added!');
+  };
+
+  const operationalCount = machines.filter((m) => m.status === 'Operational').length;
+  const maintenanceCount = machines.filter((m) => m.status !== 'Operational').length;
+
   return (
     <Layout title="Machine Status" subtitle={`Site: ${mySite} • Equipment Health`}>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {machines.map((m) => (
-          <div key={m.id} className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4 space-y-2">
-            <div className="flex justify-between items-start">
-              <div>
-                <h3 className="text-sm font-bold">{m.name}</h3>
-                <p className="text-xs text-slate-500">{m.model} • {m.serialNumber}</p>
-              </div>
-              <StatusBadge status={m.status} />
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">Assigned: {m.assignedTo || 'Unassigned'}</p>
-            <button onClick={() => toggleStatus(m)} className="w-full py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold">
-              Toggle Status ({m.status === 'Operational' ? 'Mark Maintenance' : 'Mark Operational'})
-            </button>
-          </div>
-        ))}
+      <div className="grid grid-cols-3 gap-3 mb-5">
+        <KpiCard title="Total Machines" value={machines.length} color="blue" />
+        <KpiCard title="Operational" value={operationalCount} color="green" />
+        <KpiCard title="Maintenance" value={maintenanceCount} color="amber" />
       </div>
+
+      <div className="flex justify-end mb-4">
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+        >
+          <Plus className="w-4 h-4" /> Add Machine
+        </button>
+      </div>
+
+      {machines.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-8 text-center space-y-2">
+          <Wrench className="w-8 h-8 text-slate-400 mx-auto" />
+          <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No machines assigned to {mySite} yet</p>
+          <p className="text-xs text-slate-500">Click "Add Machine" above to register site equipment.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {machines.map((m) => (
+            <div key={m.id} className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4 space-y-2.5">
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <h3 className="text-sm font-bold">{m.name}</h3>
+                  <p className="text-xs text-slate-500">{[m.manufacturer, m.model, m.serialNumber].filter(Boolean).join(' • ') || 'Standard Unit'}</p>
+                </div>
+                <StatusBadge status={m.status} />
+              </div>
+              <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5">
+                <p>Department: <span className="font-semibold text-slate-800 dark:text-slate-200">{m.department || 'Housekeeping'}</span></p>
+                <p>Assigned: <span className="font-semibold text-slate-800 dark:text-slate-200">{m.assignedTo || 'Unassigned'}</span></p>
+              </div>
+              <button onClick={() => toggleStatus(m)} className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
+                Toggle Status ({m.status === 'Operational' ? 'Mark Maintenance' : 'Mark Operational'})
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title={`Add Machine — ${mySite}`}>
+        <form onSubmit={handleAddMachine} className="space-y-3 text-xs">
+          <input required placeholder="Machine Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <div className="grid grid-cols-2 gap-2.5">
+            <input placeholder="Model" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800" />
+            <input placeholder="Manufacturer" value={form.manufacturer} onChange={(e) => setForm({ ...form, manufacturer: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800" />
+            <input placeholder="Serial Number" value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800" />
+            <input placeholder="Assigned To" value={form.assignedTo} onChange={(e) => setForm({ ...form, assignedTo: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          </div>
+          <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold">Save Machine</button>
+        </form>
+      </Modal>
     </Layout>
   );
 }
@@ -252,16 +320,159 @@ export function ShiftDeploymentPage() {
 }
 
 export function SalarySlipPage() {
-  const { user } = useApp();
+  const { user, data } = useApp();
   const [month, setMonth] = useState('2026-12');
+  const [slipPreview, setSlipPreview] = useState(null);
+  const [staffSearch, setStaffSearch] = useState('');
+  const [staffPage, setStaffPage] = useState(1);
+  const mySite = user.assignedSites?.[0] || 'PERNE';
+  const siteSlips = (data.sentSalarySlips || []).filter(
+    (s) => String(s.siteName || '').toLowerCase() === String(mySite).toLowerCase()
+  );
+  const siteEmps = (data.employees || []).filter(
+    (e) => String(e.siteName || '').toLowerCase() === String(mySite).toLowerCase() && e.status === 'Active'
+  );
+
+  // Merge active site employees and sent salary slips, always resolving real employee names
+  const empLookup = new Map();
+  for (const e of (data.employees || [])) {
+    empLookup.set(String(e.id), e);
+    if (e.employeeId) empLookup.set(String(e.employeeId), e);
+  }
+  const seenKeys = new Set();
+  const allocatedRows = [];
+
+  for (const emp of siteEmps) {
+    const sent = siteSlips.find(
+      (s) => String(s.employeeId) === String(emp.id) || String(s.empCode || s.employeeId) === String(emp.employeeId)
+    );
+    const struct = (data.salaryStructures || []).find(
+      (st) => String(st.employeeId) === String(emp.id) || String(st.employeeId) === String(emp.employeeId)
+    ) || {};
+    const gross = Number(sent?.gross || struct.gross || emp.monthlySalary || 0);
+    const ded = Number(sent?.deductions ?? (Number(struct.pf || 0) + Number(struct.esic || 0) + Number(struct.professionTax || 0) + Number(struct.mlwf || 0)));
+    const netPay = Number(sent?.netPay ?? (gross - ded));
+    const key = String(emp.employeeId || emp.id);
+    seenKeys.add(key);
+    allocatedRows.push({
+      ...(sent || {}),
+      id: emp.id,
+      employeeId: emp.id,
+      empCode: emp.employeeId,
+      name: emp.name,
+      employeeName: emp.name,
+      siteName: emp.siteName,
+      department: emp.department,
+      role: emp.role,
+      gross,
+      netPay,
+      slipStatus: sent ? 'Sent' : 'Ready',
+    });
+  }
+
+  for (const s of siteSlips) {
+    const emp = empLookup.get(String(s.employeeId)) || empLookup.get(String(s.empCode));
+    const key = String(emp?.employeeId || s.empCode || s.employeeId || s.id);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    const resolvedName = (emp?.name) || (s.employeeName && s.employeeName !== 'Employee' ? s.employeeName : `Employee #${s.empCode || s.employeeId}`);
+    allocatedRows.push({
+      ...s,
+      id: s.id || key,
+      employeeId: emp?.id || s.employeeId,
+      empCode: emp?.employeeId || s.empCode || s.employeeId,
+      name: resolvedName,
+      employeeName: resolvedName,
+      siteName: s.siteName || emp?.siteName || mySite,
+      department: emp?.department || s.department || 'Housekeeping',
+      role: emp?.role || s.role || 'Staff',
+      gross: Number(s.gross || emp?.monthlySalary || 0),
+      netPay: Number(s.netPay || s.gross || emp?.monthlySalary || 0),
+      slipStatus: 'Sent',
+    });
+  }
+
+  const q = staffSearch.trim().toLowerCase();
+  const filteredRows = q
+    ? allocatedRows.filter((r) =>
+        String(r.name || '').toLowerCase().includes(q) ||
+        String(r.empCode || '').toLowerCase().includes(q)
+      )
+    : allocatedRows;
+  const pageSize = 20;
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(staffPage, totalPages);
+  const pagedRows = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const openMySlipPdf = () => {
+    setSlipPreview({
+      employee: {
+        name: user.name,
+        employeeId: user.employeeId || 'SUP-01',
+        siteName: mySite,
+        department: user.department || 'Operations',
+        role: 'Supervisor',
+        designation: 'Site Supervisor',
+        phone: user.phone || '—',
+        email: user.email || '—',
+        status: 'Active',
+      },
+      salaryData: {
+        month,
+        gross: 18000,
+        hra: 4500,
+        pf: 1800,
+        professionTax: 200,
+      },
+    });
+  };
+
+  const openStaffSlipPdf = (item) => {
+    const empRecord = (data.employees || []).find(
+      (e) => e.id === item.employeeId || e.id === item.id || String(e.employeeId) === String(item.empCode || item.employeeId)
+    ) || {};
+    const struct = (data.salaryStructures || []).find(
+      (st) => st.employeeId === (empRecord.id || item.employeeId || item.id) || String(st.employeeId) === String(empRecord.employeeId || item.empCode)
+    ) || {};
+    const mergedEmp = {
+      ...empRecord,
+      name: empRecord.name || item.employeeName || item.name,
+      employeeId: empRecord.employeeId || item.empCode || item.employeeId,
+      siteName: empRecord.siteName || item.siteName || mySite,
+      department: empRecord.department || item.department || 'Housekeeping',
+      role: empRecord.role || item.role || 'Staff',
+      designation: empRecord.designation || item.designation || empRecord.role || item.role || 'Staff',
+      bankName: empRecord.bankName || item.bankName,
+      accountNumber: empRecord.accountNumber || item.accountNumber,
+      ifscCode: empRecord.ifscCode || item.ifscCode,
+      uanNumber: empRecord.uanNumber || item.uanNumber,
+      esicNumber: empRecord.esicNumber || item.esicNumber,
+      panNumber: empRecord.panNumber || item.panNumber,
+      phone: empRecord.phone || item.phone,
+      joiningDate: empRecord.joiningDate || item.joiningDate,
+      status: empRecord.status || 'Active',
+    };
+    setSlipPreview({
+      employee: mergedEmp,
+      salaryData: {
+        ...struct,
+        ...item,
+        month: item.month || month,
+        gross: Number(item.gross || struct.gross || empRecord.monthlySalary || 0),
+        hra: Number(item.hra ?? struct.hra ?? empRecord.hra ?? 0),
+        cca: Number(item.cca ?? struct.cca ?? empRecord.conveyance ?? 0),
+      },
+    });
+  };
 
   return (
-    <Layout title="Salary Slip" subtitle="Download My Monthly Salary Slip">
+    <Layout title="Salary Slip" subtitle="Download My Monthly Salary Slip & Allocated Staff Slips">
+      <div className="space-y-6">
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-6 max-w-2xl space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 no-print">
           <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
-          <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold">
-            <Printer className="w-4 h-4" /> Download My Salary Slip
+          <button type="button" onClick={openMySlipPdf} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm">
+            <Download className="w-4 h-4" /> Download My Salary Slip (PDF)
           </button>
         </div>
 
@@ -292,6 +503,76 @@ export function SalarySlipPage() {
           </div>
         </div>
       </div>
+
+      {/* Allocated Site Employees' Salary Slips */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 overflow-x-auto no-print">
+        <div className="p-4 border-b border-gray-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-sm font-bold">Allocated Staff Salary Slips — {mySite} ({filteredRows.length} Staff)</h3>
+          <input
+            type="text"
+            value={staffSearch}
+            onChange={(e) => { setStaffSearch(e.target.value); setStaffPage(1); }}
+            placeholder="Search employee name or ID..."
+            className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs w-56"
+          />
+        </div>
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 uppercase">
+            <tr><th className="px-3 py-2.5">Employee</th><th className="px-3 py-2.5">ID</th><th className="px-3 py-2.5">Gross</th><th className="px-3 py-2.5">Net Pay</th><th className="px-3 py-2.5">Status</th><th className="px-3 py-2.5 text-right">PDF Slip</th></tr>
+          </thead>
+          <tbody className="divide-y divide-gray-200 dark:divide-slate-800">
+            {pagedRows.map((item) => (
+              <tr key={item.id}>
+                <td className="px-3 py-2 font-bold">{item.name}</td>
+                <td className="px-3 py-2">{item.empCode}</td>
+                <td className="px-3 py-2">{formatINR(item.gross || 0)}</td>
+                <td className="px-3 py-2 font-bold text-emerald-600">{formatINR(item.netPay || 0)}</td>
+                <td className="px-3 py-2"><StatusBadge status={item.slipStatus} /></td>
+                <td className="px-3 py-2 text-right">
+                  <button
+                    type="button"
+                    onClick={() => openStaffSlipPdf(item)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download PDF
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {totalPages > 1 && (
+          <div className="px-4 py-2.5 border-t border-gray-200 dark:border-slate-800 flex items-center justify-between text-xs">
+            <span className="text-slate-500">Page {safePage} of {totalPages} ({filteredRows.length} staff)</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setStaffPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded-lg border border-gray-300 dark:border-slate-700 disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setStaffPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1 rounded-lg border border-gray-300 dark:border-slate-700 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      </div>
+      <PrintPreviewModal
+        open={Boolean(slipPreview)}
+        onClose={() => setSlipPreview(null)}
+        mode="salarySlip"
+        employee={slipPreview?.employee}
+        salaryData={slipPreview?.salaryData}
+      />
     </Layout>
   );
 }
@@ -397,42 +678,215 @@ export function WorkQueryPage() {
 export function SupervisorTasksPage({ mode = 'my' }) {
   const { user, data, apiCall, toast } = useApp();
   const mySite = user.assignedSites?.[0] || 'PERNE';
-  const tasks = data.tasks.filter((t) =>
-    mode === 'assigned' ? t.siteName === mySite && t.assignedBy === 'Super Admin' : t.siteName === mySite
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [search, setSearch] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
+  const [form, setForm] = useState({
+    title: '',
+    description: '',
+    department: user.department || 'Housekeeping',
+    priority: 'Medium',
+    endDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+  });
+
+  const siteTasks = (data.tasks || []).filter(
+    (t) => String(t.siteName || '').toLowerCase() === String(mySite).toLowerCase()
   );
+  const tasks = siteTasks.filter((t) =>
+    mode === 'assigned'
+      ? t.assignedByRole !== 'supervisor' && t.assignedBy !== user.name
+      : true
+  );
+  const filtered = tasks.filter((t) => {
+    const matchStatus = statusFilter === 'All' || t.status === statusFilter;
+    const q = search.trim().toLowerCase();
+    const matchSearch = !q ||
+      String(t.title || '').toLowerCase().includes(q) ||
+      String(t.description || '').toLowerCase().includes(q) ||
+      String(t.assignedBy || '').toLowerCase().includes(q);
+    return matchStatus && matchSearch;
+  });
 
   const updateStatus = async (task, status) => {
-    await apiCall(`/api/tasks/${task.id}`, 'PUT', { status, progress: status === 'Completed' ? 100 : 50 });
+    const progress = status === 'Completed' ? 100 : status === 'In Progress' ? 50 : 0;
+    await apiCall(`/api/tasks/${task.id}`, 'PUT', { status, progress });
     toast(`Task marked ${status}`);
   };
 
+  const handleCreateTask = async (e) => {
+    e.preventDefault();
+    await apiCall('/api/tasks', 'POST', {
+      ...form,
+      siteName: mySite,
+      status: 'Pending',
+      progress: 0,
+      assignedBy: user.name,
+      assignedByRole: 'supervisor',
+      assignedToRole: 'Supervisor',
+      startDate: new Date().toISOString().split('T')[0],
+    });
+    setAddOpen(false);
+    setForm({
+      title: '',
+      description: '',
+      department: user.department || 'Housekeeping',
+      priority: 'Medium',
+      endDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+    });
+    toast('Task added to My Tasks!');
+  };
+
   return (
-    <Layout title={mode === 'assigned' ? 'Assigned Tasks (Super Admin)' : 'My Tasks'} subtitle={`Site: ${mySite}`}>
+    <Layout
+      title={mode === 'assigned' ? 'Assigned Tasks (Management)' : 'My Tasks'}
+      subtitle={`Site: ${mySite} • ${mode === 'assigned' ? 'Tasks assigned by Super Admin / Admin / Manager' : 'Daily site & personal task checklist'}`}
+    >
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <KpiCard title="Total" value={tasks.length} color="blue" />
         <KpiCard title="Done" value={tasks.filter((t) => t.status === 'Completed').length} color="green" />
         <KpiCard title="In Progress" value={tasks.filter((t) => t.status === 'In Progress').length} color="amber" />
         <KpiCard title="Pending" value={tasks.filter((t) => t.status === 'Pending').length} color="red" />
       </div>
-      <div className="space-y-3">
-        {tasks.map((t) => (
-          <div key={t.id} className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold">{t.title}</p>
-              <p className="text-xs text-slate-500">{t.description}</p>
-              <p className="text-[11px] text-slate-400 mt-1">Due: {t.endDate} • Priority: {t.priority} • By: {t.assignedBy}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <StatusBadge status={t.status} />
-              {t.status !== 'Completed' && (
-                <button onClick={() => updateStatus(t, 'Completed')} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">
-                  Mark Done
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {['All', 'Pending', 'In Progress', 'Completed'].map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                statusFilter === st
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search tasks..."
+            className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs w-44 sm:w-56"
+          />
+          {mode === 'my' && (
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Task
+            </button>
+          )}
+        </div>
       </div>
+
+      {filtered.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-8 text-center space-y-2">
+          <CheckCircle2 className="w-8 h-8 text-slate-400 mx-auto" />
+          <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+            {tasks.length === 0 ? `No tasks found for ${mySite}` : 'No tasks match your filter'}
+          </p>
+          <p className="text-xs text-slate-500">
+            {mode === 'my' ? 'Click "Add Task" to create a new site task.' : 'Tasks assigned by Super Admin, Admin, or Manager will appear here.'}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((t) => (
+            <div key={t.id} className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-[220px] flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">{t.title}</p>
+                  {t.department && (
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold">
+                      {t.department}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">{t.description}</p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Due: {t.endDate || '—'} • Priority: {t.priority || 'Medium'} • Assigned By: {t.assignedBy || 'Super Admin'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status={t.status} />
+                {t.status === 'Pending' && (
+                  <button
+                    type="button"
+                    onClick={() => updateStatus(t, 'In Progress')}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold"
+                  >
+                    Start
+                  </button>
+                )}
+                {t.status !== 'Completed' && (
+                  <button
+                    type="button"
+                    onClick={() => updateStatus(t, 'Completed')}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  >
+                    Mark Done
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title={`Add My Task — ${mySite}`}>
+        <form onSubmit={handleCreateTask} className="space-y-3 text-xs">
+          <input
+            required
+            placeholder="Task Title *"
+            value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+          />
+          <textarea
+            rows={3}
+            placeholder="Task Description / Instructions"
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+          />
+          <div className="grid grid-cols-3 gap-2">
+            <select
+              value={form.department}
+              onChange={(e) => setForm({ ...form, department: e.target.value })}
+              className="px-2.5 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            >
+              <option>Housekeeping</option>
+              <option>Security</option>
+              <option>Maintenance</option>
+              <option>Waste Management</option>
+            </select>
+            <select
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value })}
+              className="px-2.5 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            >
+              <option>High</option>
+              <option>Medium</option>
+              <option>Low</option>
+            </select>
+            <input
+              type="date"
+              value={form.endDate}
+              onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+              className="px-2.5 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+            />
+          </div>
+          <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold">
+            Save Task
+          </button>
+        </form>
+      </Modal>
     </Layout>
   );
 }

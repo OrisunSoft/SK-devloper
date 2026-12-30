@@ -14,6 +14,9 @@ import UsersPage from './pages/UsersPage';
 import CrmPage from './pages/CrmPage';
 import HrmsPage from './pages/HrmsPage';
 import EmployeeDirectoryPage from './pages/EmployeeDirectoryPage';
+import InvoiceSettlementPage from './pages/InvoiceSettlementPage';
+import RecycleBinPage from './pages/RecycleBinPage';
+import ChatPage from './pages/ChatPage';
 import LeavePage from './pages/LeavePage';
 import ProfilePage from './pages/ProfilePage';
 import {
@@ -55,11 +58,14 @@ export default function App() {
           <Route path="/superadmin/operations" element={<Protected><OperationsPage /></Protected>} />
           <Route path="/superadmin/erp" element={<Protected><ErpPage /></Protected>} />
           <Route path="/superadmin/billing" element={<Protected><BillingPage /></Protected>} />
+          <Route path="/superadmin/invoice-settlement" element={<Protected><InvoiceSettlementPage /></Protected>} />
           <Route path="/superadmin/site-visits" element={<Protected><SiteVisitsPage /></Protected>} />
           <Route path="/superadmin/users" element={<Protected><UsersPage /></Protected>} />
           <Route path="/superadmin/crm" element={<Protected><CrmPage /></Protected>} />
           <Route path="/superadmin/hrms" element={<Protected><HrmsPage /></Protected>} />
           <Route path="/superadmin/directory" element={<Protected><EmployeeDirectoryPage /></Protected>} />
+          <Route path="/superadmin/chat" element={<Protected><ChatPage /></Protected>} />
+          <Route path="/superadmin/recycle-bin" element={<Protected><RecycleBinPage /></Protected>} />
           <Route path="/superadmin/profile" element={<Protected><ProfilePage /></Protected>} />
 
           {/* Admin */}
@@ -69,9 +75,12 @@ export default function App() {
           <Route path="/admin/operations" element={<Protected><OperationsPage /></Protected>} />
           <Route path="/admin/erp" element={<Protected><ErpPage /></Protected>} />
           <Route path="/admin/billing" element={<Protected><BillingPage /></Protected>} />
+          <Route path="/admin/invoice-settlement" element={<Protected><InvoiceSettlementPage /></Protected>} />
           <Route path="/admin/crm" element={<Protected><CrmPage /></Protected>} />
           <Route path="/admin/hrms" element={<Protected><HrmsPage /></Protected>} />
           <Route path="/admin/directory" element={<Protected><EmployeeDirectoryPage /></Protected>} />
+          <Route path="/admin/chat" element={<Protected><ChatPage /></Protected>} />
+          <Route path="/admin/recycle-bin" element={<Protected><RecycleBinPage /></Protected>} />
           <Route path="/admin/leave" element={<Protected><LeavePage /></Protected>} />
           <Route path="/admin/profile" element={<Protected><ProfilePage /></Protected>} />
 
@@ -83,6 +92,7 @@ export default function App() {
           <Route path="/manager/sites" element={<Protected><SiteVisitsPage managerMode /></Protected>} />
           <Route path="/manager/hrms" element={<Protected><HrmsPage /></Protected>} />
           <Route path="/manager/directory" element={<Protected><EmployeeDirectoryPage /></Protected>} />
+          <Route path="/manager/chat" element={<Protected><ChatPage /></Protected>} />
           <Route path="/manager/leave" element={<Protected><LeavePage /></Protected>} />
           <Route path="/manager/profile" element={<Protected><ProfilePage /></Protected>} />
 
@@ -100,6 +110,7 @@ export default function App() {
           <Route path="/supervisor/salary-slip" element={<Protected><SalarySlipPage /></Protected>} />
           <Route path="/supervisor/hrms" element={<Protected><HrmsPage /></Protected>} />
           <Route path="/supervisor/directory" element={<Protected><EmployeeDirectoryPage /></Protected>} />
+          <Route path="/supervisor/chat" element={<Protected><ChatPage /></Protected>} />
           <Route path="/supervisor/leave" element={<Protected><LeavePage /></Protected>} />
           <Route path="/supervisor/query" element={<Protected><WorkQueryPage /></Protected>} />
           <Route path="/supervisor/supervisorroster" element={<Protected><OperationsPage initialTab="Roster" /></Protected>} />

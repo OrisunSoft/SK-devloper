@@ -102,10 +102,10 @@ export default function OperationsPage({ initialTab = 'Assign Task', managerAssi
       ...siteForm,
       areaSqft: Number(siteForm.areaSqft || 0),
       contractValue: Number(siteForm.contractValue || 0),
-      shifts: [{ name: 'General Shift', start: '09:00', end: '18:00' }],
-      deployment: { Housekeeping: 8, Security: 2, Supervisor: 1 },
-      managerReq: 1,
-      supervisorReq: 1,
+      shifts: siteForm.shifts?.length ? siteForm.shifts : [{ name: 'General Shift', start: '09:00', end: '18:00' }],
+      deployment: siteForm.deployment || { Housekeeping: 4, Security: 2, Supervisor: 1 },
+      managerReq: Number(siteForm.managerReq ?? 1),
+      supervisorReq: Number(siteForm.supervisorReq ?? 1),
       status: 'Active',
     });
     setSiteModal(false);
@@ -382,6 +382,7 @@ export default function OperationsPage({ initialTab = 'Assign Task', managerAssi
                   <th className="px-3 py-2.5">Client</th>
                   <th className="px-3 py-2.5">Location</th>
                   <th className="px-3 py-2.5">Services</th>
+                  <th className="px-3 py-2.5">Staff Count</th>
                   <th className="px-3 py-2.5">Area</th>
                   <th className="px-3 py-2.5">Value</th>
                   <th className="px-3 py-2.5">Status</th>
@@ -389,12 +390,19 @@ export default function OperationsPage({ initialTab = 'Assign Task', managerAssi
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-slate-800">
-                {data.sites.map((s) => (
+                {data.sites.map((s) => {
+                  const totalReq = Object.values(s.deployment || {}).reduce((a, b) => a + Number(b || 0), 0);
+                  const activeStaff = data.employees.filter((e) => String(e.siteName || '').toLowerCase() === String(s.name || '').toLowerCase() && e.status === 'Active').length;
+                  return (
                   <tr key={s.id}>
                     <td className="px-3 py-2.5 font-bold">{s.name}</td>
                     <td className="px-3 py-2.5">{s.clientName}</td>
                     <td className="px-3 py-2.5">{s.location}</td>
                     <td className="px-3 py-2.5">{(s.services || []).join(', ')}</td>
+                    <td className="px-3 py-2.5">
+                      <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold">{totalReq} Req</span>
+                      <span className="ml-1 text-[10px] text-slate-400">({activeStaff} Active)</span>
+                    </td>
                     <td className="px-3 py-2.5">{s.areaSqft} sqft</td>
                     <td className="px-3 py-2.5 font-semibold">{formatINR(s.contractValue)}</td>
                     <td className="px-3 py-2.5"><StatusBadge status={s.status} /></td>
@@ -405,11 +413,26 @@ export default function OperationsPage({ initialTab = 'Assign Task', managerAssi
                       <button
                         onClick={() => {
                           setEditingSite(s);
-                          setSiteForm({ name: s.name, clientName: s.clientName, location: s.location, areaSqft: s.areaSqft, contractValue: s.contractValue, services: s.services || ['Housekeeping'] });
+                          setSiteForm({
+                            name: s.name,
+                            clientName: s.clientName || '',
+                            location: s.location || '',
+                            areaSqft: s.areaSqft || '',
+                            contractValue: s.contractValue || '',
+                            contractEndDate: s.contractEndDate || '',
+                            lat: s.lat || '18.5204',
+                            lng: s.lng || '73.8567',
+                            radius: s.radius || '200',
+                            services: s.services || ['Housekeeping'],
+                            shifts: s.shifts || [{ name: 'General Shift', start: '09:00', end: '18:00' }],
+                            deployment: s.deployment || { Housekeeping: 4, Security: 2, Supervisor: 1 },
+                            managerReq: s.managerReq ?? 1,
+                            supervisorReq: s.supervisorReq ?? 1,
+                          });
                           setSiteModal(true);
                         }}
                         className="px-2 py-1 rounded bg-indigo-50 text-indigo-600 text-[11px]"
-                        title="Edit Site"
+                        title="Edit Site & Staff Count"
                       >
                         <Edit2 className="w-3 h-3" />
                       </button>
@@ -421,7 +444,7 @@ export default function OperationsPage({ initialTab = 'Assign Task', managerAssi
                       </button>
                     </td>
                   </tr>
-                ))}
+                );})}
               </tbody>
             </table>
           </div>
@@ -774,6 +797,68 @@ export default function OperationsPage({ initialTab = 'Assign Task', managerAssi
               </label>
             ))}
           </div>
+          {/* Staff Deployment Count (+/- per role) */}
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <p className="font-bold text-slate-800 dark:text-white">
+                Staff Deployment Count (Total: {Object.values(siteForm.deployment || {}).reduce((a, b) => a + Number(b || 0), 0)})
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const roleName = window.prompt('Enter role/department name (e.g. Security Guard, Housekeeping, Supervisor):');
+                  if (!roleName || !roleName.trim()) return;
+                  setSiteForm((prev) => ({
+                    ...prev,
+                    deployment: { ...(prev.deployment || {}), [roleName.trim()]: Number(prev.deployment?.[roleName.trim()] || 1) },
+                  }));
+                }}
+                className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-semibold"
+              >
+                + Add Role
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {Object.entries(siteForm.deployment || {}).map(([roleName, count]) => (
+                <div key={roleName} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700">
+                  <span className="font-semibold truncate">{roleName}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSiteForm((prev) => ({
+                        ...prev,
+                        deployment: { ...(prev.deployment || {}), [roleName]: Math.max(0, Number(count || 0) - 1) },
+                      }))}
+                      className="w-6 h-6 rounded-md bg-rose-100 text-rose-700 font-bold hover:bg-rose-200"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      min={0}
+                      value={count}
+                      onChange={(e) => setSiteForm((prev) => ({
+                        ...prev,
+                        deployment: { ...(prev.deployment || {}), [roleName]: Math.max(0, Number(e.target.value || 0)) },
+                      }))}
+                      className="w-12 text-center py-0.5 rounded border border-gray-200 dark:border-slate-700 bg-transparent font-bold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSiteForm((prev) => ({
+                        ...prev,
+                        deployment: { ...(prev.deployment || {}), [roleName]: Number(count || 0) + 1 },
+                      }))}
+                      className="w-6 h-6 rounded-md bg-emerald-100 text-emerald-700 font-bold hover:bg-emerald-200"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => { setSiteModal(false); setEditingSite(null); }} className="px-4 py-2 rounded-xl border font-semibold">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-xl bg-blue-600 text-white font-semibold">{editingSite ? 'Save Changes' : 'Create Site'}</button>

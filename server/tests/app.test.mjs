@@ -138,3 +138,68 @@ test('Security & Integration: SSRF check on media-proxy, Upload validation, and 
   assert.equal(empRes.status, 200);
   assert.equal(empRes.json.length, 487);
 });
+
+test('Integration: Duplicate Employee 409, Notification, and 7-Day Recycle Bin Restore', async () => {
+  // Duplicate check against existing employee 3481
+  const dup = await reqJson('/api/employees', 'POST', { employeeId: '3481', name: 'DUP TEST', siteName: 'PERNE' }, superAdminToken);
+  assert.equal(dup.status, 409);
+
+  // Create temp employee -> triggers notification -> delete -> move to recycle bin -> restore -> permanent purge
+  const created = await reqJson('/api/employees', 'POST', { employeeId: '99991', name: 'TEMP TEST EMP', siteName: 'PERNE', department: 'Housekeeping' }, superAdminToken);
+  assert.equal(created.status, 201);
+  const empId = created.json.id;
+
+  const notifs = await reqJson('/api/notifications', 'GET', null, superAdminToken);
+  assert.equal(notifs.status, 200);
+  assert.ok(notifs.json.some((n) => n.message.includes('TEMP TEST EMP')));
+
+  const del = await reqJson(`/api/employees/${empId}`, 'DELETE', null, superAdminToken);
+  assert.equal(del.status, 200);
+  assert.equal(del.json.recycled, true);
+
+  const bin = await reqJson('/api/recycle-bin', 'GET', null, superAdminToken);
+  assert.equal(bin.status, 200);
+  const recItem = bin.json.find((r) => r.data?.id === empId);
+  assert.ok(recItem);
+
+  const rest = await reqJson(`/api/recycle-bin/${recItem.id}/restore`, 'POST', {}, superAdminToken);
+  assert.equal(rest.status, 200);
+
+  // Clean up temp employee permanently
+  await reqJson(`/api/employees/${empId}`, 'DELETE', null, superAdminToken);
+  const bin2 = await reqJson('/api/recycle-bin', 'GET', null, superAdminToken);
+  const rec2 = bin2.json.find((r) => r.data?.id === empId);
+  if (rec2) await reqJson(`/api/recycle-bin/${rec2.id}`, 'DELETE', null, superAdminToken);
+});
+
+test('Integration: Invoice Overpayment Guard (400) and Part Payment Date/Time', async () => {
+  const inv = await reqJson('/api/invoices', 'POST', {
+    invoiceNo: 'TEST-INV-CAP',
+    siteName: 'PERNE',
+    clientName: 'Test Client',
+    totalAmount: 10000,
+    paidAmount: 0,
+    balanceDue: 10000,
+    status: 'Pending',
+  }, superAdminToken);
+  assert.equal(inv.status, 201);
+  const invId = inv.json.id;
+
+  // Overpayment > 10000 rejected
+  const over = await reqJson(`/api/invoices/${invId}/payments`, 'POST', { amount: 12000, date: '2026-12-30', time: '11:20' }, superAdminToken);
+  assert.equal(over.status, 400);
+
+  // Valid part payment with date & time
+  const part = await reqJson(`/api/invoices/${invId}/payments`, 'POST', { amount: 4000, date: '2026-12-30', time: '11:20', paymentType: 'Part Payment' }, superAdminToken);
+  assert.equal(part.status, 200);
+  assert.equal(part.json.paidAmount, 4000);
+  assert.equal(part.json.balanceDue, 6000);
+  assert.equal(part.json.status, 'Partial');
+  assert.equal(part.json.payments[0].time, '11:20');
+
+  // Clean up test invoice
+  await reqJson(`/api/invoices/${invId}`, 'DELETE', null, superAdminToken);
+  const bin = await reqJson('/api/recycle-bin', 'GET', null, superAdminToken);
+  const rec = bin.json.find((r) => r.data?.id === invId);
+  if (rec) await reqJson(`/api/recycle-bin/${rec.id}`, 'DELETE', null, superAdminToken);
+});

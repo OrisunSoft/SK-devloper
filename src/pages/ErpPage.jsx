@@ -31,8 +31,12 @@ export default function ErpPage() {
     siteName: mySite, status: 'Operational', description: '',
   });
 
-  const scopedInv = isSupervisor ? data.inventory.filter((i) => i.siteName === mySite) : data.inventory;
-  const scopedMach = isSupervisor ? data.machines.filter((m) => m.siteName === mySite) : data.machines;
+  const scopedInv = isSupervisor
+    ? data.inventory.filter((i) => String(i.siteName || '').toLowerCase() === String(mySite).toLowerCase())
+    : data.inventory;
+  const scopedMach = isSupervisor
+    ? data.machines.filter((m) => String(m.siteName || '').toLowerCase() === String(mySite).toLowerCase())
+    : data.machines;
   const lowStock = scopedInv.filter((i) => Number(i.quantity) <= Number(i.reorderLevel)).length;
   const totalValue = scopedInv.reduce((s, i) => s + Number(i.quantity) * Number(i.price), 0);
 

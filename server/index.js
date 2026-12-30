@@ -131,7 +131,46 @@ const UPLOADS_DIR = path.join(__dirname, 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 app.use('/uploads', express.static(UPLOADS_DIR));
 
-const ALLOWED_UPLOAD_FOLDERS = new Set(['faces', 'kyc', 'general', 'cleaning', 'incidents']);
+const ALLOWED_UPLOAD_FOLDERS = new Set(['faces', 'kyc', 'general', 'cleaning', 'incidents', 'chat', 'leaves']);
+
+// Save base64 file (image or PDF/doc) to server/uploads/<folder>/<fileName>
+app.post('/api/upload-file', requireAuth, (req, res) => {
+  try {
+    const { dataUrl, folder = 'chat', fileName } = req.body || {};
+    if (!dataUrl || typeof dataUrl !== 'string') {
+      return res.status(400).json({ error: 'dataUrl is required' });
+    }
+    const match = dataUrl.match(/^data:([a-zA-Z0-9.+/-]+);base64,(.+)$/i);
+    if (!match) {
+      return res.status(400).json({ error: 'Invalid file dataUrl' });
+    }
+    const mimeType = match[1].toLowerCase();
+    const extMap = {
+      'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+      'application/pdf': 'pdf', 'text/plain': 'txt', 'text/csv': 'csv',
+      'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+      'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    };
+    const ext = extMap[mimeType];
+    if (!ext) {
+      return res.status(400).json({ error: 'Unsupported file type' });
+    }
+    const requestedFolder = String(folder).replace(/[^a-z0-9_-]/gi, '').toLowerCase() || 'chat';
+    const safeFolder = ALLOWED_UPLOAD_FOLDERS.has(requestedFolder) ? requestedFolder : 'chat';
+    const targetDir = path.resolve(UPLOADS_DIR, safeFolder);
+    fs.mkdirSync(targetDir, { recursive: true });
+    const rawBase = (fileName ? String(fileName).replace(/\.[^.]+$/, '').replace(/[^a-z0-9_-]/gi, '_') : `file_${Date.now()}`);
+    const finalName = `${rawBase}_${Date.now()}.${ext}`;
+    const resolvedFile = path.resolve(targetDir, finalName);
+    if (!resolvedFile.startsWith(targetDir + path.sep)) {
+      return res.status(400).json({ error: 'Invalid file path' });
+    }
+    fs.writeFileSync(resolvedFile, Buffer.from(match[2], 'base64'));
+    res.json({ url: `/uploads/${safeFolder}/${finalName}`, fileName: finalName, mimeType });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // Save base64 image to server/uploads/<folder>/<fileName> and return relative /uploads/... URL
 app.post('/api/upload-image', requireAuth, (req, res) => {
@@ -438,9 +477,21 @@ app.put('/api/users/:id/password', requireAuth, requireRoles('superadmin'), (req
 // Bootstrap / full state for dashboard convenience (authenticated)
 app.get('/api/bootstrap', requireAuth, (_req, res) => {
   const db = loadDB();
-  const safeUsers = db.users.map(({ password: _p, ...rest }) => rest);
+  const safeUsers = (db.users || []).map(({ password: _p, ...rest }) => rest);
   const { passwordResetTokens: _prt, ...safeDb } = db;
-  res.json({ ...safeDb, users: safeUsers });
+  const now = Date.now();
+  const activeRecycle = (db.recycleBin || []).filter((r) => !r.expiresAt || r.expiresAt > now);
+  res.json({
+    wageTemplates: [],
+    payrollRecords: [],
+    sentSalarySlips: [],
+    externalClients: [],
+    notifications: [],
+    chatMessages: [],
+    ...safeDb,
+    recycleBin: activeRecycle,
+    users: safeUsers,
+  });
 });
 
 // Profile update (own profile or superadmin)
@@ -485,11 +536,49 @@ function registerCrud(route, key, idPrefix, entityName) {
       }
     }
     const db = loadDB();
+    if (!Array.isArray(db[key])) db[key] = [];
+
+    // Duplicate Employee Prevention + Notification
+    if (key === 'employees') {
+      const empId = String(req.body?.employeeId || '').trim();
+      const aadhar = String(req.body?.aadharNumber || '').replace(/\s+/g, '');
+      const phone = String(req.body?.phone || '').replace(/\D/g, '');
+      const nameLower = String(req.body?.name || '').trim().toLowerCase();
+      const siteLower = String(req.body?.siteName || '').trim().toLowerCase();
+      const dup = (db.employees || []).find((e) =>
+        (empId && String(e.employeeId || '').trim() === empId) ||
+        (aadhar.length >= 6 && String(e.aadharNumber || '').replace(/\s+/g, '') === aadhar) ||
+        (phone.length >= 10 && String(e.phone || '').replace(/\D/g, '') === phone) ||
+        (nameLower && siteLower && String(e.name || '').trim().toLowerCase() === nameLower && String(e.siteName || '').trim().toLowerCase() === siteLower)
+      );
+      if (dup) {
+        return res.status(409).json({
+          error: `Duplicate employee detected: ${dup.name} (ID: ${dup.employeeId}) already exists at ${dup.siteName}.`,
+        });
+      }
+    }
+
     const item = {
       id: `${idPrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...req.body,
     };
     db[key].unshift(item);
+
+    if (key === 'employees') {
+      if (!Array.isArray(db.notifications)) db.notifications = [];
+      db.notifications.unshift({
+        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        type: 'employee_added',
+        title: 'New Employee Added',
+        message: `${item.name} (ID: ${item.employeeId || 'N/A'}) added at ${item.siteName} by ${req.authUser?.name || 'Staff'}`,
+        siteName: item.siteName,
+        targetRoles: ['superadmin', 'admin', 'manager'],
+        createdAt: new Date().toISOString(),
+        readBy: [],
+      });
+      if (db.notifications.length > 100) db.notifications = db.notifications.slice(0, 100);
+    }
+
     addAudit(db, 'CREATE', req.authUser?.name || req.body?.createdBy || 'System', entityName, `Created ${entityName}`, item.name || item.title || item.invoiceNo || item.id);
     saveDB(db);
     if (key === 'users') {
@@ -529,9 +618,21 @@ function registerCrud(route, key, idPrefix, entityName) {
     const idx = (db[key] || []).findIndex((x) => x.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: `${entityName} not found` });
     const [removed] = db[key].splice(idx, 1);
-    addAudit(db, 'DELETE', 'System', entityName, `Deleted ${entityName}`, removed.name || removed.title || removed.id);
+    if (!Array.isArray(db.recycleBin)) db.recycleBin = [];
+    db.recycleBin.unshift({
+      id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      entityType: entityName,
+      key,
+      route,
+      label: removed.name || removed.title || removed.invoiceNo || removed.company || removed.id,
+      data: removed,
+      deletedBy: req.authUser?.name || 'System',
+      deletedAt: new Date().toISOString(),
+      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    });
+    addAudit(db, 'DELETE', req.authUser?.name || 'System', entityName, `Moved ${entityName} to Recycle Bin (7-day recovery)`, removed.name || removed.title || removed.id);
     saveDB(db);
-    res.json({ ok: true, id: req.params.id });
+    res.json({ ok: true, id: req.params.id, recycled: true });
   });
 }
 
@@ -555,6 +656,189 @@ registerCrud('deductions', 'deductions', 'ded', 'Deduction/Advance');
 registerCrud('grooming', 'groomingRecords', 'grm', 'Grooming');
 registerCrud('incidents', 'incidents', 'inc', 'Incident');
 registerCrud('cleaning-photos', 'cleaningPhotos', 'cp', 'Cleaning Photo');
+registerCrud('wage-templates', 'wageTemplates', 'wt', 'Wage Template');
+registerCrud('payroll-records', 'payrollRecords', 'pay', 'Payroll Record');
+registerCrud('external-clients', 'externalClients', 'extc', 'External Client');
+
+// Recycle Bin (7-day recovery)
+app.get('/api/recycle-bin', requireAuth, requireRoles('superadmin', 'admin'), (_req, res) => {
+  const db = loadDB();
+  const now = Date.now();
+  const active = (db.recycleBin || []).filter((r) => !r.expiresAt || r.expiresAt > now);
+  if (active.length !== (db.recycleBin || []).length) {
+    db.recycleBin = active;
+    saveDB(db);
+  }
+  res.json(active);
+});
+
+app.post('/api/recycle-bin/:id/restore', requireAuth, requireRoles('superadmin', 'admin'), (req, res) => {
+  const db = loadDB();
+  const idx = (db.recycleBin || []).findIndex((r) => r.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Recycle bin item not found' });
+  const entry = db.recycleBin[idx];
+  if (entry.expiresAt && entry.expiresAt <= Date.now()) {
+    db.recycleBin.splice(idx, 1);
+    saveDB(db);
+    return res.status(410).json({ error: 'Recovery window (7 days) has expired.' });
+  }
+  if (!Array.isArray(db[entry.key])) db[entry.key] = [];
+  db[entry.key].unshift(entry.data);
+  db.recycleBin.splice(idx, 1);
+  addAudit(db, 'RESTORE', req.authUser?.name || 'Admin', entry.entityType, `Restored ${entry.entityType} from Recycle Bin`, entry.label);
+  saveDB(db);
+  res.json({ ok: true, restored: entry.data });
+});
+
+app.delete('/api/recycle-bin/:id', requireAuth, requireRoles('superadmin', 'admin'), (req, res) => {
+  const db = loadDB();
+  const idx = (db.recycleBin || []).findIndex((r) => r.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Item not found' });
+  db.recycleBin.splice(idx, 1);
+  saveDB(db);
+  res.json({ ok: true });
+});
+
+// Notifications
+app.get('/api/notifications', requireAuth, (req, res) => {
+  const db = loadDB();
+  const list = (db.notifications || []).filter((n) => !n.targetRoles || n.targetRoles.includes(req.authUser.role));
+  res.json(list);
+});
+
+app.post('/api/notifications/mark-read', requireAuth, (req, res) => {
+  const db = loadDB();
+  for (const n of db.notifications || []) {
+    if (!Array.isArray(n.readBy)) n.readBy = [];
+    if (!n.readBy.includes(req.authUser.id)) n.readBy.push(req.authUser.id);
+  }
+  saveDB(db);
+  res.json({ ok: true });
+});
+
+// Payroll: Send Salary Slips to Employees / Supervisors / Managers / Admins
+app.post('/api/payroll/send-slips', requireAuth, requireRoles('superadmin', 'admin'), (req, res) => {
+  const { month, slips = [] } = req.body || {};
+  const db = loadDB();
+  if (!Array.isArray(db.sentSalarySlips)) db.sentSalarySlips = [];
+  const sentAt = new Date().toISOString();
+  let count = 0;
+  for (const s of slips) {
+    const id = `slip-${month}-${s.employeeId}`;
+    const rec = { ...s, id, month, sentAt, sentBy: req.authUser?.name || 'Admin' };
+    const idx = db.sentSalarySlips.findIndex((x) => x.id === id);
+    if (idx >= 0) db.sentSalarySlips[idx] = rec;
+    else db.sentSalarySlips.unshift(rec);
+    count++;
+  }
+  addAudit(db, 'PAYROLL_SEND', req.authUser?.name || 'Admin', 'Payroll', `Sent ${count} salary slips for ${month}`, month);
+  saveDB(db);
+  res.json({ ok: true, count });
+});
+
+// Invoices: Part-Payment, Advance, Settlement & Excel Import
+app.post('/api/invoices/:id/payments', requireAuth, (req, res) => {
+  const { amount, paymentType = 'Part Payment', paymentMode = 'Bank Transfer', reference = '', date, time, notes = '' } = req.body || {};
+  const amt = Number(amount || 0);
+  if (!(amt > 0)) return res.status(400).json({ error: 'Payment amount must be greater than 0' });
+  const db = loadDB();
+  const idx = (db.invoices || []).findIndex((i) => i.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Invoice not found' });
+  const inv = db.invoices[idx];
+  const payments = Array.isArray(inv.payments) ? inv.payments : [];
+  const totalAmount = Number(inv.totalAmount || inv.netTaxableValue || 0);
+  const existingPaid = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const remainingDue = Math.max(0, totalAmount - existingPaid);
+  if (amt > remainingDue) {
+    return res.status(400).json({
+      error: `Payment amount (₹${amt.toLocaleString('en-IN')}) cannot exceed remaining invoice balance due (₹${remainingDue.toLocaleString('en-IN')}).`,
+    });
+  }
+  const payment = {
+    id: `pay-${Date.now()}`,
+    amount: amt,
+    paymentType,
+    paymentMode,
+    reference,
+    date: date || new Date().toISOString().split('T')[0],
+    time: time || new Date().toTimeString().slice(0, 5),
+    notes,
+    recordedBy: req.authUser?.name || 'Admin',
+  };
+  payments.unshift(payment);
+  const paidAmount = existingPaid + amt;
+  const balanceDue = Math.max(0, totalAmount - paidAmount);
+  const status = balanceDue <= 0 ? 'Paid' : paidAmount > 0 ? 'Partial' : inv.status || 'Pending';
+  db.invoices[idx] = { ...inv, payments, paidAmount, balanceDue, status, paidDate: status === 'Paid' ? payment.date : inv.paidDate };
+  addAudit(db, 'PAYMENT', req.authUser?.name || 'Admin', 'Invoice', `${paymentType} of ₹${amt} on ${inv.invoiceNo}`, inv.clientName || inv.siteName);
+  saveDB(db);
+  res.json(db.invoices[idx]);
+});
+
+app.post('/api/invoices/import', requireAuth, (req, res) => {
+  const { rows = [] } = req.body || {};
+  if (!Array.isArray(rows) || !rows.length) return res.status(400).json({ error: 'No rows provided to import' });
+  const db = loadDB();
+  if (!Array.isArray(db.invoices)) db.invoices = [];
+  const imported = [];
+  for (const r of rows) {
+    const total = Number(r.totalAmount || r.amount || r.Amount || 0);
+    const paid = Number(r.paidAmount || r.paid || 0);
+    const inv = {
+      id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      invoiceNo: String(r.invoiceNo || r['Invoice No'] || `SK-IMP-${Math.floor(1000 + Math.random() * 9000)}`),
+      invoiceType: r.invoiceType || 'Tax',
+      siteName: String(r.siteName || r.Site || 'External'),
+      clientName: String(r.clientName || r['Party Name'] || r.Client || 'External Client'),
+      isExternal: Boolean(r.isExternal || !r.siteName || r.siteName === 'External'),
+      servicePeriod: String(r.servicePeriod || r.Period || ''),
+      netTaxableValue: Number(r.netTaxableValue || total),
+      totalAmount: total,
+      paidAmount: paid,
+      balanceDue: Math.max(0, total - paid),
+      status: paid >= total && total > 0 ? 'Paid' : paid > 0 ? 'Partial' : (r.status || 'Pending'),
+      dueDate: String(r.dueDate || r['Due Date'] || new Date().toISOString().split('T')[0]),
+      payments: paid > 0 ? [{ id: `pay-imp-${Date.now()}`, amount: paid, paymentType: 'Advance', paymentMode: 'Imported', date: new Date().toISOString().split('T')[0] }] : [],
+    };
+    db.invoices.unshift(inv);
+    imported.push(inv);
+  }
+  addAudit(db, 'IMPORT', req.authUser?.name || 'Admin', 'Invoice', `Imported ${imported.length} invoices from Excel/CSV`, '');
+  saveDB(db);
+  res.status(201).json({ ok: true, count: imported.length, invoices: imported });
+});
+
+// Team Chat System (Super Admin, Admin, Manager, Supervisor)
+app.get('/api/chat/messages', requireAuth, (req, res) => {
+  const db = loadDB();
+  const channel = String(req.query.channel || '');
+  const list = (db.chatMessages || []).filter((m) => !channel || m.channel === channel);
+  res.json(list);
+});
+
+app.post('/api/chat/messages', requireAuth, (req, res) => {
+  const { channel = 'group:all', text = '', mentions = [], attachment = null } = req.body || {};
+  if (!String(text).trim() && !attachment) {
+    return res.status(400).json({ error: 'Message text or attachment is required' });
+  }
+  const db = loadDB();
+  if (!Array.isArray(db.chatMessages)) db.chatMessages = [];
+  const msg = {
+    id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    channel,
+    senderId: req.authUser.id,
+    senderName: req.authUser.name,
+    senderRole: req.authUser.role,
+    text: String(text || ''),
+    mentions: Array.isArray(mentions) ? mentions : [],
+    attachment,
+    createdAt: new Date().toISOString(),
+  };
+  db.chatMessages.push(msg);
+  if (db.chatMessages.length > 500) db.chatMessages = db.chatMessages.slice(-500);
+  saveDB(db);
+  res.status(201).json(msg);
+});
 
 // Users CRUD (strips passwords on GET, requires Admin/Super Admin)
 app.get('/api/users', requireAuth, (_req, res) => {
@@ -683,14 +967,29 @@ app.post('/api/checkin/:userId', (req, res) => {
   res.json(current);
 });
 
-// Bulk delete employees
-app.post('/api/employees/bulk-delete', (req, res) => {
+// Bulk delete employees (moves to Recycle Bin)
+app.post('/api/employees/bulk-delete', requireAuth, (req, res) => {
   const { ids } = req.body || {};
   const db = loadDB();
   const idSet = new Set(ids || []);
-  db.employees = db.employees.filter((e) => !idSet.has(e.id));
+  if (!Array.isArray(db.recycleBin)) db.recycleBin = [];
+  const toDelete = (db.employees || []).filter((e) => idSet.has(e.id));
+  for (const emp of toDelete) {
+    db.recycleBin.unshift({
+      id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      entityType: 'Employee',
+      key: 'employees',
+      route: 'employees',
+      label: emp.name || emp.employeeId,
+      data: emp,
+      deletedBy: req.authUser?.name || 'System',
+      deletedAt: new Date().toISOString(),
+      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    });
+  }
+  db.employees = (db.employees || []).filter((e) => !idSet.has(e.id));
   saveDB(db);
-  res.json({ ok: true, deleted: idSet.size });
+  res.json({ ok: true, deleted: toDelete.length });
 });
 
 // Shift deployment save

@@ -30,7 +30,7 @@ function loadImageElement(src) {
   });
 }
 
-async function extractDescriptorFromSrc(src, minConfidence = 0.55) {
+async function extractDescriptorFromSrc(src, minConfidence = 0.45) {
   const safeSrc = src.startsWith('https://res.cloudinary.com/')
     ? `/api/media-proxy?url=${encodeURIComponent(src)}`
     : src;
@@ -57,6 +57,9 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState('');
   const [matchResult, setMatchResult] = useState(null);
+  const [autoDetect, setAutoDetect] = useState(true);
+  const [liveFaceDetected, setLiveFaceDetected] = useState(false);
+  const autoRunLockRef = useRef(false);
 
   const siteEmps = (data.employees || []).filter(
     (e) => (!siteName || String(e.siteName || '').toLowerCase() === String(siteName).toLowerCase()) && e.status === 'Active'
@@ -72,6 +75,8 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
       setScanning(false);
       setScanStatus('');
       setCameraError('');
+      setLiveFaceDetected(false);
+      autoRunLockRef.current = false;
       return;
     }
     ensureFaceModelsLoaded()
@@ -90,35 +95,43 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
       streamRef.current = null;
     }
     setCameraActive(false);
+    setLiveFaceDetected(false);
   };
 
   const startCamera = async (mode = facingMode) => {
     setCameraError('');
     setCapturedImg('');
     setMatchResult(null);
+    setLiveFaceDetected(false);
+    autoRunLockRef.current = false;
     stopCamera();
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Camera API not supported');
+        throw new Error('Live stream requires HTTPS or localhost; use Take Selfie (Mobile Camera) below.');
       }
+      // Use relaxed mobile-compatible constraints so Android/iOS cameras never fail on strict resolution
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: mode }, width: { ideal: 720 }, height: { ideal: 960 } },
+        video: { facingMode: { ideal: mode } },
         audio: false,
       });
       streamRef.current = stream;
       setCameraActive(true);
       setTimeout(async () => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          video.onloadedmetadata = async () => {
+            try { await video.play(); } catch { /* playsInline handles autoplay */ }
+          };
           try {
-            await videoRef.current.play();
+            await video.play();
           } catch {
             // playsInline + muted handles autoplay
           }
         }
-      }, 50);
-    } catch {
-      setCameraError('Camera unavailable or permission denied. You can upload a face photo below.');
+      }, 60);
+    } catch (err) {
+      setCameraError(err?.message || 'Camera unavailable or permission denied. Use Take Selfie (Mobile Camera) / Upload Photo below.');
       setCameraActive(false);
     }
   };
@@ -152,8 +165,17 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
     if (!file) return;
     stopCamera();
     setMatchResult(null);
+    autoRunLockRef.current = false;
     const reader = new FileReader();
-    reader.onload = () => setCapturedImg(String(reader.result || ''));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      setCapturedImg(dataUrl);
+      if (dataUrl && autoDetect && modelsReady && selectedEmp) {
+        setTimeout(() => {
+          handleRunFaceMatch(dataUrl);
+        }, 80);
+      }
+    };
     reader.readAsDataURL(file);
   };
 
@@ -203,7 +225,7 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
     }
   };
 
-  const handleRunFaceMatch = async () => {
+  const handleRunFaceMatch = async (overrideFrame = null) => {
     if (!selectedEmp) {
       toast('Please select an employee first', 'error');
       return;
@@ -213,8 +235,8 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
       return;
     }
 
-    let frame = capturedImg;
-    if (cameraActive) {
+    let frame = typeof overrideFrame === 'string' && overrideFrame ? overrideFrame : capturedImg;
+    if (!frame && cameraActive) {
       frame = captureFromVideo();
     }
     if (!frame) {
@@ -336,8 +358,14 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
       if (!selectedEmp.photo) {
         await apiCall(`/api/employees/${selectedEmp.id}`, 'PUT', { photo: savedUrl, registeredFaceImage: savedUrl });
       }
+      let autoCheckedInNow = false;
+      if (!alreadyCheckedIn) {
+        await markAttendanceRecord(selectedEmp, 'checkin', similarity, savedUrl);
+        autoCheckedInNow = true;
+      }
       setMatchResult({
         matched: true,
+        autoCheckedIn: autoCheckedInNow,
         confidence: similarity,
         distance: distance.toFixed(3),
         emp: selectedEmp,
@@ -363,11 +391,52 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
     onClose();
   };
 
+  // Live auto-detect loop: automatically detects face in camera stream and triggers verification + animated success
+  useEffect(() => {
+    if (!open || !cameraActive || !modelsReady || !autoDetect || !selectedEmp || scanning || matchResult) {
+      return undefined;
+    }
+    let cancelled = false;
+    const tick = async () => {
+      if (cancelled || autoRunLockRef.current) return;
+      const video = videoRef.current;
+      if (video && video.readyState >= 2 && video.videoWidth > 0) {
+        try {
+          const det = await faceapi.detectSingleFace(
+            video,
+            new faceapi.SsdMobilenetv1Options({ minConfidence: 0.65 })
+          );
+          if (!cancelled && det) {
+            setLiveFaceDetected(true);
+            autoRunLockRef.current = true;
+            const frame = captureFromVideo();
+            if (frame) {
+              await handleRunFaceMatch(frame);
+            }
+            return;
+          } else if (!cancelled) {
+            setLiveFaceDetected(false);
+          }
+        } catch {
+          // ignore transient video frame read errors
+        }
+      }
+      if (!cancelled) {
+        timer = setTimeout(tick, 650);
+      }
+    };
+    let timer = setTimeout(tick, 550);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, cameraActive, modelsReady, autoDetect, selectedEmp?.id, scanning, matchResult]);
+
   return (
     <Modal open={open} onClose={onClose} title="Face Recognition Attendance (99% AI Match)" subtitle={`Site: ${siteName} • ${todayStr}`} maxWidth="max-w-2xl">
       <div className="space-y-4">
         {/* Model Readiness Bar */}
-        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs">
           <span className="inline-flex items-center gap-1.5 font-semibold">
             {modelsReady ? (
               <><ShieldCheck className="w-4 h-4 text-emerald-600" /> Face AI Models Ready (SSD MobileNet + 68-Landmarks + 128D Match)</>
@@ -377,6 +446,17 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
               <><Loader2 className="w-4 h-4 animate-spin text-blue-600" /> Loading Face AI Models...</>
             )}
           </span>
+          <button
+            type="button"
+            onClick={() => setAutoDetect((prev) => !prev)}
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
+              autoDetect
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                : 'bg-slate-200 text-slate-600 border-slate-300'
+            }`}
+          >
+            Auto-Detect: {autoDetect ? 'ON' : 'OFF'}
+          </button>
         </div>
 
         {/* Capture Frame with Face Guide Overlay */}
@@ -391,9 +471,27 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
                 className={`w-full h-full object-cover ${facingMode === 'user' ? 'scale-x-[-1]' : ''}`}
               />
               <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
-                <div className="w-48 h-60 sm:w-52 sm:h-64 rounded-[50%] border-2 border-dashed border-cyan-400/90 shadow-[0_0_0_9999px_rgba(2,6,23,0.45)]" />
-                <span className="mt-3 px-3 py-1 rounded-full bg-slate-900/80 text-cyan-300 text-[11px] font-semibold">
-                  Align face inside oval
+                <div
+                  className={`relative w-48 h-60 sm:w-52 sm:h-64 rounded-[50%] border-2 transition-all duration-300 shadow-[0_0_0_9999px_rgba(2,6,23,0.45)] overflow-hidden ${
+                    liveFaceDetected
+                      ? 'border-emerald-400 shadow-[0_0_25px_rgba(16,185,129,0.55),0_0_0_9999px_rgba(2,6,23,0.45)]'
+                      : 'border-dashed border-cyan-400/90'
+                  }`}
+                >
+                  {autoDetect && !scanning && (
+                    <div className="face-scan-line absolute inset-x-0 top-1/2 h-0.5 bg-gradient-to-r from-transparent via-cyan-400 to-transparent" />
+                  )}
+                </div>
+                <span className={`mt-3 px-3 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                  liveFaceDetected
+                    ? 'bg-emerald-600/90 text-white'
+                    : 'bg-slate-900/80 text-cyan-300'
+                }`}>
+                  {liveFaceDetected
+                    ? 'Face Detected — Verifying...'
+                    : autoDetect
+                    ? 'Auto-Detect Active • Align face inside oval'
+                    : 'Align face inside oval'}
                 </span>
               </div>
             </>
@@ -422,6 +520,52 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
             <div className="absolute inset-0 bg-cyan-500/20 backdrop-blur-[1px] flex flex-col items-center justify-center text-white px-4 text-center">
               <ScanFace className="w-10 h-10 animate-pulse mb-1" />
               <span className="text-xs font-bold">{scanStatus || 'Analyzing Face...'}</span>
+            </div>
+          )}
+
+          {!scanning && matchResult?.matched && (
+            <div className="absolute inset-0 bg-emerald-950/65 backdrop-blur-[2px] flex flex-col items-center justify-center text-white px-4 text-center">
+              <div className="face-success-pop relative flex flex-col items-center">
+                <div className="relative w-24 h-24 flex items-center justify-center">
+                  <span className="absolute inset-0 rounded-full bg-emerald-400/25 animate-ping" />
+                  <svg
+                    viewBox="0 0 84 84"
+                    className="w-24 h-24 relative z-10 drop-shadow-[0_6px_18px_rgba(16,185,129,0.55)]"
+                    aria-label="Face Verification Success"
+                  >
+                    <circle
+                      cx="42"
+                      cy="42"
+                      r="36"
+                      fill="rgba(16, 185, 129, 0.2)"
+                      stroke="#34d399"
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                      className="face-success-circle"
+                      transform="rotate(-90 42 42)"
+                    />
+                    <path
+                      d="M25 43.5 L36.5 55 L59 31"
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth="5.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="face-success-check"
+                    />
+                  </svg>
+                </div>
+                <span className="mt-2 px-3.5 py-1 rounded-full bg-emerald-500 text-white text-xs font-extrabold tracking-wide shadow-lg">
+                  {matchResult.firstTime
+                    ? 'Registered & Checked In!'
+                    : matchResult.autoCheckedIn
+                    ? 'Face Matched • Checked In!'
+                    : 'Face Verified!'}
+                </span>
+                <span className="mt-1.5 text-[11px] font-semibold text-emerald-200">
+                  {matchResult.emp?.name} • {matchResult.confidence}% Match
+                </span>
+              </div>
             </div>
           )}
         </div>
@@ -462,9 +606,13 @@ export default function FaceRecognitionModal({ open, onClose, siteName, date }) 
             </>
           )}
 
+          <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-700 text-xs font-semibold cursor-pointer hover:bg-emerald-100">
+            <Camera className="w-4 h-4" /> Take Selfie (Mobile Camera)
+            <input type="file" accept="image/*" capture="user" onChange={handleUploadFrame} className="hidden" />
+          </label>
           <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-300 dark:border-slate-700 text-xs font-semibold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800">
             <Upload className="w-4 h-4" /> Upload Photo
-            <input type="file" accept="image/*" capture="user" onChange={handleUploadFrame} className="hidden" />
+            <input type="file" accept="image/*" onChange={handleUploadFrame} className="hidden" />
           </label>
         </div>
 

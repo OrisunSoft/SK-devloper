@@ -52,3 +52,68 @@
     display: none !important;
   }
 }
+
+/* Face recognition SVG & scanner animations */
+@keyframes faceCircleDraw {
+  from {
+    stroke-dashoffset: 226;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes faceCheckDraw {
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes facePopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes faceScanSweep {
+  0%, 100% {
+    transform: translateY(-90px);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translateY(90px);
+    opacity: 0.9;
+  }
+}
+
+.face-success-pop {
+  animation: facePopIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.face-success-circle {
+  stroke-dasharray: 226;
+  stroke-dashoffset: 226;
+  animation: faceCircleDraw 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.face-success-check {
+  stroke-dasharray: 64;
+  stroke-dashoffset: 64;
+  animation: faceCheckDraw 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.28s forwards;
+}
+
+.face-scan-line {
+  animation: faceScanSweep 2.1s ease-in-out infinite;
+}
