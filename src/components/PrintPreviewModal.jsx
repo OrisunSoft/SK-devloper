@@ -418,83 +418,208 @@ export default function PrintPreviewModal({
                 )}
               </div>
             )}
-            {/* MODE 5: SALARY SLIP PDF */}
+            {/* MODE 5: SALARY SLIP PDF — Rule 27(2) Maharashtra Minimum Wages Rules, 1963 */}
             {mode === 'salarySlip' && (() => {
               const s = salaryData || {};
-              const gross = Number(s.gross || emp.monthlySalary || 0);
-              const da = Number(s.da || 0);
-              const hra = Number(s.hra || 0);
-              const cca = Number(s.cca || 0);
-              const medical = Number(s.medical || 0);
-              const special = Number(s.specialAllowance || 0);
-              const otherAll = Number(s.otherAll || 0);
-              const bonus = Number(s.bonus || 0);
-              const leaveEnc = Number(s.leaveEncash || 0);
-              const arrears = Number(s.arrears || 0);
-              const totalEarn = gross + da + hra + cca + medical + special + otherAll + bonus + leaveEnc + arrears;
-              const pf = Number(s.pf || 0);
-              const esic = Number(s.esic || 0);
-              const pt = Number(s.professionTax || 0);
-              const mlwf = Number(s.mlwf || 0);
-              const adv = Number(s.advance || 0);
-              const it = Number(s.incomeTax || 0);
-              const totalDed = pf + esic + pt + mlwf + adv + it;
-              const net = totalEarn - totalDed;
+              const rawMonth = String(s.month || '2026-12');
+              const formatMonthLabel = (m) => {
+                const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+                if (/^\d{4}-\d{2}$/.test(m)) {
+                  const [y, mo] = m.split('-');
+                  return `${months[Number(mo) - 1] || mo}-${y.slice(-2)}`;
+                }
+                const parsed = new Date(`${m} 1`);
+                if (!Number.isNaN(parsed.getTime())) {
+                  return `${months[parsed.getMonth()]}-${String(parsed.getFullYear()).slice(-2)}`;
+                }
+                return m.toUpperCase();
+              };
+              const getDaysInMonth = (m) => {
+                if (/^\d{4}-\d{2}$/.test(m)) {
+                  const [y, mo] = m.split('-').map(Number);
+                  return new Date(y, mo, 0).getDate();
+                }
+                const parsed = new Date(`${m} 1`);
+                if (!Number.isNaN(parsed.getTime())) {
+                  return new Date(parsed.getFullYear(), parsed.getMonth() + 1, 0).getDate();
+                }
+                return 31;
+              };
+              const monthLabel = formatMonthLabel(rawMonth);
+              const daysInMonth = Number(s.daysInMonth || getDaysInMonth(rawMonth)) || 31;
+              const paidDays = Math.max(0, Math.min(daysInMonth, Number(s.paidDays ?? emp.paidDays ?? daysInMonth)));
+              const ratio = daysInMonth > 0 ? paidDays / daysInMonth : 1;
+              const proRate = (val) => (paidDays >= daysInMonth ? Math.round(val) : Math.round(val * ratio));
+
+              const emolBasic = Number(s.basic ?? s.gross ?? emp.basicSalary ?? emp.monthlySalary ?? 0);
+              const emolDa = Number(s.da || 0);
+              const emolHra = Number(s.hra ?? emp.hra ?? 0);
+              const emolOther = Number(s.otherAll || 0) + Number(s.cca ?? emp.conveyance ?? 0) + Number(s.medical || 0) + Number(s.specialAllowance || 0);
+              const emolBonus = Number(s.bonus || 0);
+              const emolLeave = Number(s.leaveEncash || 0);
+              const totalEmoluments = emolBasic + emolDa + emolHra + emolOther + emolBonus + emolLeave;
+
+              const earnBasic = s.earnBasic !== undefined ? Number(s.earnBasic) : proRate(emolBasic);
+              const earnDa = s.earnDa !== undefined ? Number(s.earnDa) : proRate(emolDa);
+              const earnHra = s.earnHra !== undefined ? Number(s.earnHra) : proRate(emolHra);
+              const earnOther = s.earnOther !== undefined ? Number(s.earnOther) : proRate(emolOther);
+              const earnBonus = s.earnBonus !== undefined ? Number(s.earnBonus) : proRate(emolBonus);
+              const earnLeave = s.earnLeave !== undefined ? Number(s.earnLeave) : proRate(emolLeave);
+              const earnOt = Number(s.ot || 0);
+              const earnArrears = Number(s.arrears || 0);
+              const totalEarnings = earnBasic + earnDa + earnHra + earnOther + earnBonus + earnLeave + earnOt + earnArrears;
+
+              const dedPf = Number(s.pf || 0);
+              const dedEsic = Number(s.esic || 0);
+              const dedPt = Number(s.professionTax ?? s.pt ?? 0);
+              const dedMlwf = Number(s.mlwf || 0);
+              const dedAdvance = Number(s.advance || 0);
+              const dedUniform = Number(s.uniformAndId ?? s.uniform ?? 0);
+              const dedFine = Number(s.fine || 0);
+              const totalDed = dedPf + dedEsic + dedPt + dedMlwf + dedAdvance + dedUniform + dedFine;
+              const net = totalEarnings - totalDed;
+
+              const fmt = (n) => (Number(n) > 0 ? Math.round(Number(n)).toString() : '-');
+              const fmtBlank = (n) => (Number(n) > 0 ? Math.round(Number(n)).toString() : '');
+              const srNo = s.srNo || emp.srNo || emp.employeeId || s.empCode || '1';
+              const esicNo = emp.esicNumber || s.esicNumber || '';
+              const uanNo = emp.uanNumber || s.uanNumber || '';
+              const designation = String(emp.designation || emp.role || s.role || 'STAFF').toUpperCase();
+              const siteDisplay = String(emp.siteName || s.siteName || '').toUpperCase();
+              const empName = String(emp.name || s.employeeName || '').toUpperCase();
+
               return (
-                <div className="space-y-4 text-xs">
-                  <div className="flex items-center justify-between border-b-2 border-blue-800 pb-3">
-                    <div className="flex items-center gap-3">
-                      <img src="/sk-logo.jpg" alt="SK Logo" className="h-10 object-contain" />
-                      <div>
-                        <h2 className="font-extrabold text-base text-blue-900">S.K. ENTERPRISES — PAYSLIP</h2>
-                        <p className="text-[11px] text-slate-600">Facility Management Services • Month: {s.month || 'December 2026'}</p>
-                      </div>
+                <div className="border border-slate-900 bg-white text-slate-950 p-3 sm:p-5 text-[11px] leading-tight font-serif">
+                  {/* Top Header */}
+                  <div className="text-center text-[11px] font-medium mb-1">
+                    Wages Slip Rule 27(2) Maharashtra Minimum Wages Rules, 1963
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pb-2">
+                    <div className="w-24 sm:w-28 flex flex-col items-center justify-center shrink-0">
+                      <img src="/sk-logo.jpg" alt="SK Logo" className="h-16 sm:h-20 w-auto object-contain" />
+                      <span className="text-[8px] font-bold tracking-wider uppercase mt-0.5">ENTERPRISES</span>
                     </div>
-                    <div className="text-right text-[11px]">
-                      <p className="font-bold">EMP ID: {emp.employeeId || s.employeeId || 'N/A'}</p>
-                      <p className="text-slate-500">Site: {emp.siteName || s.siteName}</p>
+                    <div className="flex-1 text-center">
+                      <h2 className="font-extrabold text-xl sm:text-2xl tracking-wide text-slate-950">S K ENTERPRISES</h2>
+                      <p className="text-[11px] text-slate-900 mt-0.5">Office No 505, Global Square, Deccan College Road, Yerwada, Pune 411006</p>
                     </div>
+                    <div className="w-24 sm:w-28 shrink-0 hidden sm:block" />
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200">
-                    <p><strong>Employee Name:</strong> {emp.name || s.employeeName || '—'}</p>
-                    <p><strong>Employee ID:</strong> {emp.employeeId || s.empCode || '—'}</p>
-                    <p><strong>Site:</strong> {emp.siteName || s.siteName || '—'}</p>
-                    <p><strong>Department:</strong> {emp.department || s.department || '—'}</p>
-                    <p><strong>Designation:</strong> {emp.designation || emp.role || s.role || 'Staff'}</p>
-                    <p><strong>Joining Date:</strong> {emp.joiningDate || s.joiningDate || '—'}</p>
-                    <p><strong>Phone:</strong> {emp.phone || s.phone || '—'}</p>
-                    <p><strong>Bank Name:</strong> {emp.bankName || s.bankName || '—'}</p>
-                    <p><strong>Account No.:</strong> {emp.accountNumber || s.accountNumber || '—'}</p>
-                    <p><strong>IFSC Code:</strong> {emp.ifscCode || s.ifscCode || '—'}</p>
-                    <p><strong>UAN No.:</strong> {emp.uanNumber || s.uanNumber || '—'}</p>
-                    <p><strong>ESIC No.:</strong> {emp.esicNumber || s.esicNumber || '—'}</p>
-                    <p><strong>PAN No.:</strong> {emp.panNumber || s.panNumber || '—'}</p>
-                    <p><strong>Pay Month:</strong> {s.month || 'December 2026'}</p>
-                    <p><strong>Status:</strong> {emp.status || 'Active'}</p>
+
+                  {/* Employee & Site Info Table */}
+                  <table className="w-full border-collapse border border-slate-900 text-[11px] mb-2">
+                    <tbody>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-1 font-bold" colSpan={2}>MONTH : {monthLabel}</td>
+                        <td className="border border-slate-900 px-2 py-1 font-bold" colSpan={2}>SITE NAME : {siteDisplay}</td>
+                        <td className="border border-slate-900 px-2 py-1 font-bold">SR.NO. : {srNo}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-1 font-bold" colSpan={3}>Name - {empName}</td>
+                        <td className="border border-slate-900 px-2 py-1 font-bold">Paid Days :</td>
+                        <td className="border border-slate-900 px-2 py-1 text-center font-semibold">{paidDays}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-1 font-bold" colSpan={3}>Designation - {designation}</td>
+                        <td className="border border-slate-900 px-2 py-1 font-bold">ESIC NO : {esicNo}</td>
+                        <td className="border border-slate-900 px-2 py-1 font-bold">UAN : {uanNo}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  {/* Emoluments / Earnings / Deductions 5-Column Table */}
+                  <table className="w-full border-collapse border border-slate-900 text-[11px]">
+                    <thead>
+                      <tr>
+                        <th className="border border-slate-900 px-2 py-1 text-center font-bold" colSpan={2}>EMOLUMENTS</th>
+                        <th className="border border-slate-900 px-2 py-1 text-center font-bold">EARNINGS</th>
+                        <th className="border border-slate-900 px-2 py-1 text-center font-bold" colSpan={2}>DEDUCTIONS</th>
+                      </tr>
+                      <tr>
+                        <th className="border border-slate-900 px-2 py-1 text-center font-bold w-[20%]">HEADS</th>
+                        <th className="border border-slate-900 px-2 py-1 text-center font-bold w-[15%]">AMOUNT</th>
+                        <th className="border border-slate-900 px-2 py-1 text-center font-bold w-[15%]">AMOUNT</th>
+                        <th className="border border-slate-900 px-2 py-1 text-center font-bold w-[30%]">HEADS</th>
+                        <th className="border border-slate-900 px-2 py-1 text-center font-bold w-[20%]">AMOUNT</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-0.5">BASIC</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(emolBasic)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(earnBasic)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5">PF</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmtBlank(dedPf)}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-0.5">DA</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(emolDa)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(earnDa)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5">ESIC</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmtBlank(dedEsic)}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-0.5">HRA</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(emolHra)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(earnHra)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5">PT</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{dedPt > 0 ? Math.round(dedPt) : '-'}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-0.5">OTHER</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(emolOther)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(earnOther)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5">MLWF</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmtBlank(dedMlwf)}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-0.5">BONUS</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(emolBonus)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(earnBonus)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5">ADVANCE</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmtBlank(dedAdvance)}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-0.5">LEAVE</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(emolLeave)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(earnLeave)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5">UNIFORM &amp; ID</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmtBlank(dedUniform)}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-0.5">OT</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">-</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(earnOt)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5">FINE</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmtBlank(dedFine)}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-0.5">ARREARS</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">-</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right">{fmt(earnArrears)}</td>
+                        <td className="border border-slate-900 px-2 py-0.5 font-bold">TOTAL DEDUCTION</td>
+                        <td className="border border-slate-900 px-2 py-0.5 text-right font-bold">{Math.round(totalDed)}</td>
+                      </tr>
+                      <tr>
+                        <td className="border border-slate-900 px-2 py-1" colSpan={5}>&nbsp;</td>
+                      </tr>
+                      <tr className="font-bold">
+                        <td className="border border-slate-900 px-2 py-1">TOTAL</td>
+                        <td className="border border-slate-900 px-2 py-1 text-right">{Math.round(totalEmoluments)}</td>
+                        <td className="border border-slate-900 px-2 py-1 text-right">{Math.round(totalEarnings)}</td>
+                        <td className="border border-slate-900 px-2 py-1">NET PAYABLE</td>
+                        <td className="border border-slate-900 px-2 py-1 text-right">{Math.round(net)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  {/* Footer Signature & Disclaimer */}
+                  <div className="pt-4 text-right space-y-4">
+                    <p className="text-[11px] font-medium">for S K Enterprises</p>
+                    <p className="text-[11px] font-medium">Auth. Sign.</p>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <table className="w-full border border-slate-300 border-collapse">
-                      <thead><tr className="bg-emerald-50 text-emerald-900"><th className="p-2 border border-slate-300 text-left">Earnings</th><th className="p-2 border border-slate-300 text-right">Amount (₹)</th></tr></thead>
-                      <tbody>
-                        {[['Basic / Gross', gross], ['DA', da], ['HRA', hra], ['CCA / Conveyance', cca], ['Medical', medical], ['Special Allowance', special], ['Other Allowances', otherAll], ['Bonus / Leave / Arrears', bonus + leaveEnc + arrears]].map(([l, v]) => (
-                          <tr key={l}><td className="p-1.5 border border-slate-200">{l}</td><td className="p-1.5 border border-slate-200 text-right font-semibold">₹{Number(v).toLocaleString('en-IN')}</td></tr>
-                        ))}
-                        <tr className="bg-emerald-50 font-bold"><td className="p-2 border border-slate-300">Total Earnings</td><td className="p-2 border border-slate-300 text-right">₹{totalEarn.toLocaleString('en-IN')}</td></tr>
-                      </tbody>
-                    </table>
-                    <table className="w-full border border-slate-300 border-collapse">
-                      <thead><tr className="bg-rose-50 text-rose-900"><th className="p-2 border border-slate-300 text-left">Deductions</th><th className="p-2 border border-slate-300 text-right">Amount (₹)</th></tr></thead>
-                      <tbody>
-                        {[['Provident Fund (PF)', pf], ['ESIC', esic], ['Profession Tax (PT)', pt], ['MLWF', mlwf], ['Salary Advance', adv], ['Income Tax', it]].map(([l, v]) => (
-                          <tr key={l}><td className="p-1.5 border border-slate-200">{l}</td><td className="p-1.5 border border-slate-200 text-right font-semibold">₹{Number(v).toLocaleString('en-IN')}</td></tr>
-                        ))}
-                        <tr className="bg-rose-50 font-bold"><td className="p-2 border border-slate-300">Total Deductions</td><td className="p-2 border border-slate-300 text-right">₹{totalDed.toLocaleString('en-IN')}</td></tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="p-3 rounded-xl bg-blue-900 text-white flex items-center justify-between">
-                    <span className="font-bold text-sm">NET PAYABLE SALARY</span>
-                    <span className="font-extrabold text-lg">₹{net.toLocaleString('en-IN')}</span>
+                  <div className="text-center pt-1 text-[9px] font-medium tracking-wide">
+                    THIS IS COMPUTER GENERATED SLIP NOT REQUIRED SIGNATURE &amp; STAMP
                   </div>
                 </div>
               );

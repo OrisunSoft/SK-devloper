@@ -408,21 +408,36 @@ export function SalarySlipPage() {
     setSlipPreview({
       employee: {
         name: user.name,
-        employeeId: user.employeeId || 'SUP-01',
+        employeeId: user.employeeId || '1',
         siteName: mySite,
         department: user.department || 'Operations',
         role: 'Supervisor',
-        designation: 'Site Supervisor',
+        designation: 'HK SUPERVISOR',
+        uanNumber: user.uanNumber || '',
+        esicNumber: user.esicNumber || '',
         phone: user.phone || '—',
         email: user.email || '—',
         status: 'Active',
       },
       salaryData: {
         month,
-        gross: 18000,
-        hra: 4500,
+        srNo: 1,
+        paidDays: 31,
+        gross: 11632,
+        da: 3900,
+        hra: 3883,
+        otherAll: 2990,
+        bonus: 1294,
+        leaveEncash: 1122,
+        ot: 0,
+        arrears: 0,
         pf: 1800,
+        esic: 116,
         professionTax: 200,
+        mlwf: 0,
+        advance: 0,
+        uniformAndId: 0,
+        fine: 0,
       },
     });
   };
@@ -476,29 +491,46 @@ export function SalarySlipPage() {
           </button>
         </div>
 
-        <div className="border border-gray-200 dark:border-slate-700 rounded-xl p-5 space-y-4">
-          <div className="text-center border-b border-gray-200 dark:border-slate-700 pb-3">
-            <h2 className="text-base font-extrabold">S.K. ENTERPRISES (FACILITY MANAGEMENT)</h2>
-            <p className="text-xs text-slate-500">Salary Slip for {month}</p>
-          </div>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <p><strong>Employee:</strong> {user.name}</p>
-            <p><strong>Role:</strong> Supervisor</p>
-            <p><strong>Site:</strong> {user.assignedSites?.[0] || 'PERNE'}</p>
-            <p><strong>Department:</strong> {user.department}</p>
-          </div>
-          <div className="grid grid-cols-2 gap-4 pt-2 border-t border-gray-200 dark:border-slate-700 text-xs">
-            <div className="space-y-1">
-              <p className="font-bold text-emerald-600">Earnings</p>
-              <div className="flex justify-between"><span>Basic + DA</span><span>{formatINR(18000)}</span></div>
-              <div className="flex justify-between"><span>HRA &amp; Allowances</span><span>{formatINR(4500)}</span></div>
-              <div className="flex justify-between font-bold pt-1 border-t"><span>Gross Total</span><span>{formatINR(22500)}</span></div>
+        <div className="border border-slate-900 dark:border-slate-700 rounded-lg p-4 bg-white text-slate-950 font-serif text-[11px] space-y-2">
+          <div className="text-center text-[10px] font-medium">Wages Slip Rule 27(2) Maharashtra Minimum Wages Rules, 1963</div>
+          <div className="flex items-center justify-between gap-3 border-b border-slate-900 pb-2">
+            <div className="w-20 flex flex-col items-center justify-center shrink-0">
+              <img src="/sk-logo.jpg" alt="SK Logo" className="h-14 sm:h-16 w-auto object-contain" />
+              <span className="text-[7px] font-bold tracking-wider uppercase mt-0.5">ENTERPRISES</span>
             </div>
-            <div className="space-y-1">
-              <p className="font-bold text-red-600">Deductions</p>
-              <div className="flex justify-between"><span>PF</span><span>{formatINR(1800)}</span></div>
-              <div className="flex justify-between"><span>Profession Tax</span><span>{formatINR(200)}</span></div>
-              <div className="flex justify-between font-bold pt-1 border-t"><span>Net Payable</span><span>{formatINR(20500)}</span></div>
+            <div className="flex-1 text-center">
+              <h2 className="text-lg sm:text-xl font-extrabold tracking-wide">S K ENTERPRISES</h2>
+              <p className="text-[10px]">Office No 505, Global Square, Deccan College Road, Yerwada, Pune 411006</p>
+            </div>
+            <div className="w-20 shrink-0 hidden sm:block" />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 border-b border-slate-900 pb-2 font-semibold">
+            <p>MONTH : {month}</p>
+            <p>SITE NAME : {String(mySite).toUpperCase()}</p>
+            <p>SR.NO. : 1</p>
+            <p>Name - {String(user.name || '').toUpperCase()}</p>
+            <p>Designation - HK SUPERVISOR</p>
+            <p>Paid Days : 31</p>
+          </div>
+          <div className="grid grid-cols-2 gap-4 pt-1">
+            <div className="space-y-0.5">
+              <p className="font-bold border-b border-slate-400 pb-0.5">EMOLUMENTS / EARNINGS</p>
+              <div className="flex justify-between"><span>BASIC</span><span>11632</span></div>
+              <div className="flex justify-between"><span>DA</span><span>3900</span></div>
+              <div className="flex justify-between"><span>HRA</span><span>3883</span></div>
+              <div className="flex justify-between"><span>OTHER</span><span>2990</span></div>
+              <div className="flex justify-between"><span>BONUS</span><span>1294</span></div>
+              <div className="flex justify-between"><span>LEAVE</span><span>1122</span></div>
+              <div className="flex justify-between font-bold pt-1 border-t border-slate-900"><span>TOTAL</span><span>24821</span></div>
+            </div>
+            <div className="space-y-0.5">
+              <p className="font-bold border-b border-slate-400 pb-0.5">DEDUCTIONS</p>
+              <div className="flex justify-between"><span>PF</span><span>1800</span></div>
+              <div className="flex justify-between"><span>ESIC</span><span>116</span></div>
+              <div className="flex justify-between"><span>PT</span><span>200</span></div>
+              <div className="flex justify-between"><span>MLWF / ADV / UNIFORM / FINE</span><span>-</span></div>
+              <div className="flex justify-between font-bold pt-1 border-t border-slate-400"><span>TOTAL DEDUCTION</span><span>2116</span></div>
+              <div className="flex justify-between font-bold pt-1 border-t border-slate-900"><span>NET PAYABLE</span><span>22705</span></div>
             </div>
           </div>
         </div>

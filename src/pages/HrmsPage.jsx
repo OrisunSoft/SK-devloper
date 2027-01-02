@@ -45,8 +45,9 @@ export default function HrmsPage() {
   const [payrollMonth, setPayrollMonth] = useState('December 2026');
   const [salForm, setSalForm] = useState({
     employeeId: data.employees[0]?.id || '',
-    gross: 15000, da: 0, hra: 0, cca: 0, medical: 0, otherAll: 0, bonus: 0, leaveEncash: 0, arrears: 0,
-    pf: 1800, esic: 113, advance: 0, mlwf: 25, professionTax: 200, incomeTax: 0,
+    paidDays: 31,
+    gross: 10021, da: 3900, hra: 3480, otherAll: 740, bonus: 1160, leaveEncash: 1005, ot: 0, arrears: 0,
+    pf: 1671, esic: 104, professionTax: 200, mlwf: 0, advance: 0, uniformAndId: 0, fine: 0,
   });
 
   // Deduction sub-tabs & modals
@@ -110,32 +111,34 @@ export default function HrmsPage() {
       ...salForm,
       employeeName: emp.name,
       siteName: emp.siteName,
+      paidDays: Number(salForm.paidDays || 31),
       gross: Number(salForm.gross || 0),
       da: Number(salForm.da || 0),
       hra: Number(salForm.hra || 0),
-      cca: Number(salForm.cca || 0),
-      medical: Number(salForm.medical || 0),
       otherAll: Number(salForm.otherAll || 0),
       bonus: Number(salForm.bonus || 0),
       leaveEncash: Number(salForm.leaveEncash || 0),
+      ot: Number(salForm.ot || 0),
       arrears: Number(salForm.arrears || 0),
       pf: Number(salForm.pf || 0),
       esic: Number(salForm.esic || 0),
-      advance: Number(salForm.advance || 0),
-      mlwf: Number(salForm.mlwf || 0),
       professionTax: Number(salForm.professionTax || 0),
-      incomeTax: Number(salForm.incomeTax || 0),
+      mlwf: Number(salForm.mlwf || 0),
+      advance: Number(salForm.advance || 0),
+      uniformAndId: Number(salForm.uniformAndId || 0),
+      fine: Number(salForm.fine || 0),
     });
     toast('Salary structure saved!');
   };
 
-  const grossTotal =
+  const emolTotal =
     Number(salForm.gross || 0) + Number(salForm.da || 0) + Number(salForm.hra || 0) +
-    Number(salForm.cca || 0) + Number(salForm.medical || 0) + Number(salForm.otherAll || 0) +
-    Number(salForm.bonus || 0) + Number(salForm.leaveEncash || 0) + Number(salForm.arrears || 0);
+    Number(salForm.otherAll || 0) + Number(salForm.bonus || 0) + Number(salForm.leaveEncash || 0);
+  const salPaidRatio = Math.max(0, Math.min(31, Number(salForm.paidDays || 31))) / 31;
+  const grossTotal = Math.round(emolTotal * salPaidRatio) + Number(salForm.ot || 0) + Number(salForm.arrears || 0);
   const totalDed =
-    Number(salForm.pf || 0) + Number(salForm.esic || 0) + Number(salForm.advance || 0) +
-    Number(salForm.mlwf || 0) + Number(salForm.professionTax || 0) + Number(salForm.incomeTax || 0);
+    Number(salForm.pf || 0) + Number(salForm.esic || 0) + Number(salForm.professionTax || 0) +
+    Number(salForm.mlwf || 0) + Number(salForm.advance || 0) + Number(salForm.uniformAndId || 0) + Number(salForm.fine || 0);
   const netSal = grossTotal - totalDed;
 
   const inputCls = 'w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm';
@@ -460,9 +463,12 @@ export default function HrmsPage() {
                     .filter((e) => siteFilter === 'All Sites' || e.siteName === siteFilter)
                     .map((e) => {
                       const s = data.salaryStructures.find((st) => st.employeeId === e.id || String(st.employeeId) === String(e.employeeId)) || {};
+                      const paidDays = Number(s.paidDays ?? 31);
+                      const ratio = Math.max(0, Math.min(31, paidDays)) / 31;
                       const gross = Number(s.gross || e.monthlySalary || 0);
-                      const totalEarn = gross + Number(s.da || 0) + Number(s.hra || e.hra || 0) + Number(s.cca || e.conveyance || 0) + Number(s.medical || 0) + Number(s.specialAllowance || 0) + Number(s.otherAll || 0) + Number(s.bonus || 0) + Number(s.leaveEncash || 0) + Number(s.arrears || 0);
-                      const ded = Number(s.pf || 0) + Number(s.esic || 0) + Number(s.professionTax || 0) + Number(s.mlwf || 0) + Number(s.advance || 0) + Number(s.incomeTax || 0);
+                      const emolSum = gross + Number(s.da || 0) + Number(s.hra || e.hra || 0) + Number(s.otherAll || 0) + Number(s.cca || e.conveyance || 0) + Number(s.medical || 0) + Number(s.specialAllowance || 0) + Number(s.bonus || 0) + Number(s.leaveEncash || 0);
+                      const totalEarn = Math.round(emolSum * ratio) + Number(s.ot || 0) + Number(s.arrears || 0);
+                      const ded = Number(s.pf || 0) + Number(s.esic || 0) + Number(s.professionTax || 0) + Number(s.mlwf || 0) + Number(s.advance || 0) + Number(s.uniformAndId || 0) + Number(s.fine || 0) + Number(s.incomeTax || 0);
                       return {
                         ...s,
                         employeeId: e.id,
@@ -481,9 +487,13 @@ export default function HrmsPage() {
                         uanNumber: e.uanNumber,
                         esicNumber: e.esicNumber,
                         panNumber: e.panNumber,
+                        paidDays,
                         gross,
                         hra: Number(s.hra ?? e.hra ?? 0),
                         cca: Number(s.cca ?? e.conveyance ?? 0),
+                        ot: Number(s.ot || 0),
+                        uniformAndId: Number(s.uniformAndId || 0),
+                        fine: Number(s.fine || 0),
                         deductions: ded,
                         netPay: totalEarn - ded,
                       };
@@ -509,12 +519,12 @@ export default function HrmsPage() {
                   </select>
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold uppercase text-emerald-600 mb-2">Earnings</p>
+                  <p className="text-[11px] font-bold uppercase text-emerald-600 mb-2">Emoluments &amp; Earnings (Rule 27(2))</p>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
                     {[
-                      { k: 'gross', l: 'GROSS *' }, { k: 'da', l: 'DA' }, { k: 'hra', l: 'HRA' },
-                      { k: 'cca', l: 'CCA' }, { k: 'medical', l: 'MEDICAL' }, { k: 'otherAll', l: 'OTHER ALL' },
-                      { k: 'bonus', l: 'BONUS' }, { k: 'leaveEncash', l: 'LEAVE' }, { k: 'arrears', l: 'ARREARS' },
+                      { k: 'paidDays', l: 'PAID DAYS' }, { k: 'gross', l: 'BASIC *' }, { k: 'da', l: 'DA' },
+                      { k: 'hra', l: 'HRA' }, { k: 'otherAll', l: 'OTHER' }, { k: 'bonus', l: 'BONUS' },
+                      { k: 'leaveEncash', l: 'LEAVE' }, { k: 'ot', l: 'OT' }, { k: 'arrears', l: 'ARREARS' },
                     ].map((f) => (
                       <div key={f.k}>
                         <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">{f.l}</label>
@@ -525,10 +535,11 @@ export default function HrmsPage() {
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase text-red-600 mb-2">Deductions</p>
-                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-7 gap-2.5 text-xs">
                     {[
-                      { k: 'pf', l: 'PF' }, { k: 'esic', l: 'ESIC' }, { k: 'advance', l: 'ADVANCE' },
-                      { k: 'mlwf', l: 'MLWF' }, { k: 'professionTax', l: 'Profession Tax' }, { k: 'incomeTax', l: 'INCOME TAX' },
+                      { k: 'pf', l: 'PF' }, { k: 'esic', l: 'ESIC' }, { k: 'professionTax', l: 'PT' },
+                      { k: 'mlwf', l: 'MLWF' }, { k: 'advance', l: 'ADVANCE' }, { k: 'uniformAndId', l: 'UNIFORM & ID' },
+                      { k: 'fine', l: 'FINE' },
                     ].map((f) => (
                       <div key={f.k}>
                         <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">{f.l}</label>
@@ -665,11 +676,15 @@ export default function HrmsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200 dark:divide-slate-800">
-                    {pageItems.map((emp) => {
+                    {pageItems.map((emp, idx) => {
                       const s = data.salaryStructures.find((st) => st.employeeId === emp.id || String(st.employeeId) === String(emp.employeeId)) || {};
-                      const gross = Number(s.gross || emp.monthlySalary || 0);
-                      const ded = Number(s.pf || 0) + Number(s.esic || 0) + Number(s.professionTax || 0) + Number(s.mlwf || 0) + Number(s.advance || 0) + Number(s.incomeTax || 0);
-                      const net = gross - ded;
+                      const paidDays = Number(s.paidDays ?? 31);
+                      const ratio = Math.max(0, Math.min(31, paidDays)) / 31;
+                      const basic = Number(s.gross || emp.monthlySalary || 0);
+                      const emolSum = basic + Number(s.da || 0) + Number(s.hra || emp.hra || 0) + Number(s.otherAll || 0) + Number(s.cca || emp.conveyance || 0) + Number(s.medical || 0) + Number(s.specialAllowance || 0) + Number(s.bonus || 0) + Number(s.leaveEncash || 0);
+                      const totalEarn = Math.round(emolSum * ratio) + Number(s.ot || 0) + Number(s.arrears || 0);
+                      const ded = Number(s.pf || 0) + Number(s.esic || 0) + Number(s.professionTax || 0) + Number(s.mlwf || 0) + Number(s.advance || 0) + Number(s.uniformAndId || 0) + Number(s.fine || 0) + Number(s.incomeTax || 0);
+                      const net = totalEarn - ded;
                       return (
                         <tr key={emp.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td className="px-3 py-2.5 font-bold">
@@ -685,13 +700,22 @@ export default function HrmsPage() {
                             <p>UAN: {emp.uanNumber || '—'}</p>
                             <p className="text-slate-400">ESIC: {emp.esicNumber || '—'}</p>
                           </td>
-                          <td className="px-3 py-2.5 font-semibold">{formatINR(gross)}</td>
+                          <td className="px-3 py-2.5 font-semibold">{formatINR(totalEarn)}</td>
                           <td className="px-3 py-2.5 text-red-600">{formatINR(ded)}</td>
                           <td className="px-3 py-2.5 font-bold text-emerald-600">{formatINR(net)}</td>
                           <td className="px-3 py-2.5">
                             <button
                               type="button"
-                              onClick={() => setSalarySlipPreview({ employee: emp, salaryData: { ...s, month: payrollMonth, gross } })}
+                              onClick={() => setSalarySlipPreview({
+                                employee: emp,
+                                salaryData: {
+                                  ...s,
+                                  month: payrollMonth,
+                                  srNo: (safePage - 1) * PAYROLL_PAGE_SIZE + idx + 1,
+                                  paidDays,
+                                  gross: basic,
+                                },
+                              })}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-semibold hover:bg-blue-100"
                             >
                               <Printer className="w-3 h-3" /> PDF Slip
